@@ -9,6 +9,7 @@ export function reportBriefOf(run: RunOf<'writing'>): ReportBrief {
   return {
     question: run.question,
     language: run.language,
+    ...(run.stoppedAtLimit && { stoppedAtLimit: run.stoppedAtLimit }),
     notes: run.steps.map((step) => step.action.notes).filter((note) => note !== ''),
     sources: sourcesOf(run).map(({ number, url, title, text }) => ({
       number,

@@ -1,5 +1,5 @@
 import type { Action } from '../shared/contract';
-import type { Page, Run, SearchResult, StepFailureCode } from '../shared/run';
+import type { LimitKind, Page, Run, SearchResult, StepFailureCode } from '../shared/run';
 import type { Source } from '../shared/sources';
 
 // The five interfaces the Run engine depends on. Mock mode and tests supply
@@ -18,6 +18,8 @@ export interface Agent {
 export type ReportBrief = {
   question: string;
   language: string;
+  // Set when the research ended at a limit; the Report must say so.
+  stoppedAtLimit?: LimitKind;
   notes: string[];
   sources: Array<Omit<Source, 'text'> & { excerpt: string }>;
 };

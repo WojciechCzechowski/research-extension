@@ -154,7 +154,11 @@ describe('SidePanel', () => {
 
     const blockedStep: Step = {
       status: 'failed',
-      action: { name: 'open_page', url: PAGE_URL, notes: 'Found a promising page.' },
+      action: {
+        name: 'open_page',
+        url: PAGE_URL,
+        notes: 'Found a promising page.',
+      },
       startedAt: 2,
       finishedAt: 3,
       failure: { code: 'page_blocked' },
@@ -168,14 +172,26 @@ describe('SidePanel', () => {
           searchStep,
           {
             status: 'done',
-            action: { name: 'open_page', url: PAGE_URL, notes: 'Two results; the first looks best.' },
+            action: {
+              name: 'open_page',
+              url: PAGE_URL,
+              notes: 'Two results; the first looks best.',
+            },
             startedAt: 2,
             finishedAt: 3,
-            result: { type: 'page', title: 'Tidal power', text: 'La Rance makes 500 GWh.' },
+            result: {
+              type: 'page',
+              title: 'Tidal power',
+              text: 'La Rance makes 500 GWh.',
+            },
           },
           {
             status: 'pending',
-            action: { name: 'search', query: 'more', notes: 'La Rance makes 500 GWh a year.' },
+            action: {
+              name: 'search',
+              query: 'more',
+              notes: 'La Rance makes 500 GWh a year.',
+            },
             startedAt: 4,
           },
         ]),
@@ -234,6 +250,99 @@ describe('SidePanel', () => {
       });
 
       expect(screen.getByText(message)).toBeTruthy();
+    });
+  });
+
+  describe('stopping a Run', () => {
+    it('explains why Start is disabled while a Run is active', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, runningRun([searchStep]));
+
+      render(<SidePanel />);
+
+      const start = await screen.findByRole('button', { name: 'Start' });
+      expect(start).toHaveProperty('disabled', true);
+      const reason = screen.getByText(/A Run is already in progress/);
+      expect(start.getAttribute('aria-describedby')).toBe(reason.id);
+    });
+
+    it('gives no reason once the Run is over', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'cancelled',
+      });
+
+      render(<SidePanel />);
+
+      await screen.findByText('Cancelled');
+      expect(screen.queryByText(/already in progress/)).toBeNull();
+    });
+
+    it('sends writeNow when "Write report now" is chosen during research', async () => {
+      const { storage, sentMessages } = installFakeChrome();
+      await storeRun(storage, runningRun([searchStep]));
+      render(<SidePanel />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Write report now' }));
+
+      expect(sentMessages).toEqual([{ type: 'writeNow' }]);
+    });
+
+    it('offers "Write report now" only while researching', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'writing',
+        language: 'en',
+        report: 'Partly',
+      });
+      render(<SidePanel />);
+
+      await screen.findByText('Writing report…');
+      expect(screen.queryByRole('button', { name: 'Write report now' })).toBeNull();
+    });
+
+    it('asks for confirmation before cancelling, and only then sends cancel', async () => {
+      const { storage, sentMessages } = installFakeChrome();
+      await storeRun(storage, runningRun([searchStep]));
+      render(<SidePanel />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }));
+
+      expect(sentMessages).toEqual([]);
+      const dialog = screen.getByRole('dialog', { name: 'Cancel this run?' });
+      expect(dialog.textContent).toContain('discard');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Discard and cancel' }));
+      expect(sentMessages).toEqual([{ type: 'cancel' }]);
+    });
+
+    it('keeps the Run when the confirmation is dismissed', async () => {
+      const { storage, sentMessages } = installFakeChrome();
+      await storeRun(storage, runningRun([searchStep]));
+      render(<SidePanel />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }));
+      const dialog = screen.getByRole('dialog', { name: 'Cancel this run?' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Keep researching' }));
+
+      expect(sentMessages).toEqual([]);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('says when the Report stopped at a limit', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'done',
+        language: 'en',
+        report: 'Findings.',
+        stoppedAtLimit: 'pages',
+      });
+
+      render(<SidePanel />);
+
+      expect(await screen.findByText(/Stopped at the page limit/)).toBeTruthy();
     });
   });
 });

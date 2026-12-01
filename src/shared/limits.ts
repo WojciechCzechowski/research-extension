@@ -1,6 +1,15 @@
 // The limits a Run works within. Fixed for now; ticket 06 enforces them and
 // ticket 13 lets the user change them.
-export const DEFAULT_LIMITS = { maxSteps: 20, maxPages: 8 } as const;
+export const DEFAULT_LIMITS = {
+  maxSteps: 20,
+  maxPages: 8,
+  maxRunMs: 10 * 60_000,
+} as const;
+export type Limits = { maxSteps: number; maxPages: number; maxRunMs: number };
+
+// A Report written without the Agent having chosen a language (the user chose
+// "Write report now", or a limit was reached) is in this language.
+export const FALLBACK_REPORT_LANGUAGE = 'en';
 
 // How long a Step may run before the panel says it is taking longer than usual.
 export const SLOW_STEP_MS = 20_000;

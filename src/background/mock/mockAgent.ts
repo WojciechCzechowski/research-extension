@@ -57,6 +57,12 @@ export function createMockAgent(clock: Clock): Agent {
   };
 }
 
+const limitName = {
+  steps: 'step limit',
+  pages: 'page limit',
+  time: 'time limit',
+} as const;
+
 // The Happy path Report, citing each fact's Source by the number the brief
 // gives it, as a real Agent would. A Source that was not read is not cited.
 function happyPathReport(brief: ReportBrief): string {
@@ -70,6 +76,11 @@ function happyPathReport(brief: ReportBrief): string {
 
   return [
     `This Mock mode Report answers: "${brief.question}"`,
+    ...(brief.stoppedAtLimit
+      ? [
+          `Research stopped at the ${limitName[brief.stoppedAtLimit]}, so this Report covers only what was gathered by then.`,
+        ]
+      : []),
     '## How much they produce',
     `Tidal power plants produce modest amounts of electricity. Worldwide they add up to only about 500 MW, a tiny share of global electricity${encyclopedia}.`,
     [

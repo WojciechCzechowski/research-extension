@@ -68,11 +68,20 @@ const runBase = {
   steps: z.array(stepSchema),
 };
 
+// Which limit ended the research, when one did (ADR 0008). The Report says so.
+export const limitKinds = ['steps', 'pages', 'time'] as const;
+const limitKindSchema = z.enum(limitKinds);
+export type LimitKind = z.infer<typeof limitKindSchema>;
+
 // Which phase a Run was in when it stopped, so that resuming returns to it
 // (ADR 0008). A Run stopped while writing keeps the Report's language.
 const stoppedInSchema = z.discriminatedUnion('phase', [
   z.object({ phase: z.literal('running') }),
-  z.object({ phase: z.literal('writing'), language: z.string() }),
+  z.object({
+    phase: z.literal('writing'),
+    language: z.string(),
+    stoppedAtLimit: limitKindSchema.optional(),
+  }),
 ]);
 export type StoppedIn = z.infer<typeof stoppedInSchema>;
 
@@ -86,12 +95,19 @@ export type RunError = z.infer<typeof runErrorSchema>;
 export const runSchema = z.discriminatedUnion('status', [
   z.object({ ...runBase, status: z.literal('running') }),
   // `report` is the part of the Report written so far.
-  z.object({ ...runBase, status: z.literal('writing'), language: z.string(), report: z.string() }),
+  z.object({
+    ...runBase,
+    status: z.literal('writing'),
+    language: z.string(),
+    report: z.string(),
+    stoppedAtLimit: limitKindSchema.optional(),
+  }),
   z.object({
     ...runBase,
     status: z.literal('done'),
     language: z.string(),
     report: z.string(),
+    stoppedAtLimit: limitKindSchema.optional(),
   }),
   z.object({ ...runBase, status: z.literal('cancelled') }),
   z.object({
