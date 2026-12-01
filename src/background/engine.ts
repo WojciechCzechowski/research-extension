@@ -1,7 +1,25 @@
 import type { Action } from '../shared/contract';
-import { REPORT_SAVE_INTERVAL_MS } from '../shared/limits';
-import { RUN_SCHEMA_VERSION, type Run, type Step, type StepResult } from '../shared/run';
-import { WebFailure, type Agent, type Clock, type Network, type Store, type Web } from './interfaces';
+import {
+  DEFAULT_LIMITS,
+  FALLBACK_REPORT_LANGUAGE,
+  REPORT_SAVE_INTERVAL_MS,
+  type Limits,
+} from '../shared/limits';
+import {
+  RUN_SCHEMA_VERSION,
+  type LimitKind,
+  type Run,
+  type Step,
+  type StepResult,
+} from '../shared/run';
+import {
+  WebFailure,
+  type Agent,
+  type Clock,
+  type Network,
+  type Store,
+  type Web,
+} from './interfaces';
 import { type RunEvent, transition } from './lifecycle';
 import { reportBriefOf } from './reportBrief';
 
@@ -11,6 +29,7 @@ export type RunEngineDeps = {
   store: Store;
   clock: Clock;
   network: Network;
+  limits?: Limits;
 };
 
 // Runs the agent loop and is the only writer of Runs (ADR 0001, ADR 0007).
@@ -18,7 +37,44 @@ export type RunEngineDeps = {
 // and, once the Agent calls `finish`, has the Agent write the Report.
 export type RunEngine = ReturnType<typeof createRunEngine>;
 
-export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
+// What the user asked for while a Run is being worked on. The promises settle
+// once they have, so a wait on the Agent can give way to the request.
+type Interruption = 'writeNow' | 'cancel';
+type InFlight = {
+  requested: Interruption | undefined;
+  stopped: Promise<Interruption>; // either request: ends the research
+  cancelled: Promise<'cancelled'>; // Cancel only: also ends a Report in progress
+  request(interruption: Interruption): void;
+};
+
+function newInFlight(): InFlight {
+  let stop!: (interruption: Interruption) => void;
+  let cancel!: (value: 'cancelled') => void;
+  const inFlight: InFlight = {
+    requested: undefined,
+    stopped: new Promise((resolve) => (stop = resolve)),
+    cancelled: new Promise((resolve) => (cancel = resolve)),
+    request(interruption) {
+      if (interruption === 'cancel') cancel('cancelled');
+      if (inFlight.requested === 'cancel') return;
+      if (inFlight.requested && interruption === 'writeNow') return;
+      inFlight.requested = interruption;
+      stop(interruption);
+    },
+  };
+  return inFlight;
+}
+
+export function createRunEngine({
+  agent,
+  web,
+  store,
+  clock,
+  limits = DEFAULT_LIMITS,
+}: RunEngineDeps) {
+  // The Run this engine is working on, if any. Only one Run is active at a time.
+  let inFlight: InFlight | undefined;
+
   async function carryOut(action: Action): Promise<StepResult> {
     switch (action.name) {
       case 'search':
@@ -36,9 +92,35 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
     return next.run;
   }
 
-  async function research(run: Run): Promise<Run> {
+  function limitReached(run: Run): LimitKind | undefined {
+    if (run.steps.length >= limits.maxSteps) return 'steps';
+    const pages = run.steps.filter((step) => step.action.name === 'open_page').length;
+    if (pages >= limits.maxPages) return 'pages';
+    if (clock.now() - run.createdAt >= limits.maxRunMs) return 'time';
+    return undefined;
+  }
+
+  // Ends the research early, for "Write report now" or a limit.
+  function stopResearching(run: Run, stoppedAtLimit?: LimitKind): Run {
+    return transitionOrThrow(run, {
+      type: 'finish',
+      language: FALLBACK_REPORT_LANGUAGE,
+      ...(stoppedAtLimit && { stoppedAtLimit }),
+    });
+  }
+
+  async function research(run: Run, control: InFlight): Promise<Run> {
     while (run.status === 'running') {
-      const action = await agent.decide(run);
+      const limit = limitReached(run);
+      if (limit) {
+        run = stopResearching(run, limit);
+        await store.saveRun(run);
+        break;
+      }
+      // A decision that is still being made gives way to Cancel or "Write report now".
+      const decided = await Promise.race([agent.decide(run), control.stopped]);
+      if (typeof decided === 'string') return finishEarly(run, decided);
+      const action = decided;
 
       // Saved as pending before it runs, so a restart can run it again (ADR 0006).
       const pending: Step = {
@@ -53,7 +135,12 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
       let finished: Step;
       try {
         const result = await carryOut(action);
-        finished = { ...pending, status: 'done', finishedAt: clock.now(), result };
+        finished = {
+          ...pending,
+          status: 'done',
+          finishedAt: clock.now(),
+          result,
+        };
       } catch (error) {
         if (!(error instanceof WebFailure)) throw error;
         finished = {
@@ -71,7 +158,17 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
           language: action.language,
         });
       await store.saveRun(run);
+      if (control.requested && run.status === 'running') return finishEarly(run, control.requested);
     }
+    return run;
+  }
+
+  // The user's request ended the research: cancel the Run, or write the Report
+  // from what has been gathered.
+  async function finishEarly(run: Run, interruption: Interruption): Promise<Run> {
+    run =
+      interruption === 'cancel' ? transitionOrThrow(run, { type: 'cancel' }) : stopResearching(run);
+    await store.saveRun(run);
     return run;
   }
 
@@ -80,7 +177,7 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
   // Text that arrives within the interval is saved once it is over, even if
   // the stream has stalled. Saves are queued, so a draft can never land after
   // the finished Run.
-  async function writeReport(run: Run): Promise<Run> {
+  async function writeReport(run: Run, control: InFlight): Promise<Run> {
     if (run.status !== 'writing')
       throw new Error(`Cannot write the Report while the Run is ${run.status}`);
     let draft = run;
@@ -97,8 +194,21 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
       return enqueueSave(draft);
     };
 
+    const chunks = agent.writeReport(reportBriefOf(run))[Symbol.asyncIterator]();
     try {
-      for await (const chunk of agent.writeReport(reportBriefOf(run))) {
+      for (;;) {
+        // Cancel ends a Report in progress; "Write report now" has no more to do.
+        const next = await Promise.race([chunks.next(), control.cancelled]);
+        if (next === 'cancelled') {
+          // The Agent may be stuck waiting, so its stream is closed without waiting for it.
+          void Promise.resolve(chunks.return?.()).catch(() => {});
+          finished = true;
+          const cancelled = transitionOrThrow(draft, { type: 'cancel' });
+          await enqueueSave(cancelled);
+          return cancelled;
+        }
+        if (next.done) break;
+        const chunk = next.value;
         draft = { ...draft, report: draft.report + chunk };
         const wait = lastSavedAt + REPORT_SAVE_INTERVAL_MS - clock.now();
         if (wait <= 0) {
@@ -109,14 +219,19 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
             laterSaveScheduled = false;
             // Skipped if a save has happened since, or writing has ended.
             if (finished || clock.now() - lastSavedAt < REPORT_SAVE_INTERVAL_MS) return;
-            saveDraft().catch((error: unknown) => console.error('Could not save the Report', error));
+            saveDraft().catch((error: unknown) =>
+              console.error('Could not save the Report', error),
+            );
           });
         }
       }
     } finally {
       finished = true;
     }
-    const done = transitionOrThrow(draft, { type: 'reportComplete', report: draft.report });
+    const done = transitionOrThrow(draft, {
+      type: 'reportComplete',
+      report: draft.report,
+    });
     await enqueueSave(done);
     return done;
   }
@@ -142,7 +257,15 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
         status: 'running',
         steps: [],
       };
-      await store.addRun(run);
+      // Set before the Run is saved, so a Cancel or "Write report now" that
+      // arrives meanwhile reaches this Run's loop rather than the stored copy.
+      inFlight = newInFlight();
+      try {
+        await store.addRun(run);
+      } catch (error) {
+        inFlight = undefined;
+        throw error;
+      }
       return run;
     } finally {
       starting = false;
@@ -154,9 +277,32 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
     // Run's id once the Run has finished. Rejects if another Run is active.
     async startRun(question: string): Promise<string> {
       let run = await addNewRun(question);
-      run = await research(run);
-      await writeReport(run);
-      return run.id;
+      const control = inFlight;
+      if (!control) throw new Error('The Run has no control');
+      try {
+        run = await research(run, control);
+        if (run.status === 'writing') await writeReport(run, control);
+        return run.id;
+      } finally {
+        inFlight = undefined;
+      }
+    },
+
+    // "Write report now": ends the research and writes the Report from what
+    // has been gathered. Does nothing unless the Run is still researching.
+    async writeNow(): Promise<void> {
+      inFlight?.request('writeNow');
+    },
+
+    // Cancel (confirmed in the UI): the Run ends without a Report.
+    async cancel(): Promise<void> {
+      if (inFlight) {
+        inFlight.request('cancel');
+        return;
+      }
+      // Not being worked on here, e.g. a Run that is `paused`.
+      const run = await store.getActiveRun();
+      if (run) await store.saveRun(transitionOrThrow(run, { type: 'cancel' }));
     },
   };
 }

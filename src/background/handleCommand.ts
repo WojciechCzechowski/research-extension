@@ -7,5 +7,11 @@ export async function handleCommand(command: Command, engine: RunEngine): Promis
     case 'start':
       await engine.startRun(command.question);
       return;
+    case 'writeNow':
+      await engine.writeNow();
+      return;
+    case 'cancel':
+      await engine.cancel();
+      return;
   }
 }

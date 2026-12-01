@@ -1,3 +1,4 @@
+import { LIMIT_NAMES } from '../../shared/limits';
 import type { Action } from '../../shared/contract';
 import { pageOf, type Step } from '../../shared/run';
 import type { Agent, Clock, ReportBrief } from '../interfaces';
@@ -70,6 +71,11 @@ function happyPathReport(brief: ReportBrief): string {
 
   return [
     `This Mock mode Report answers: "${brief.question}"`,
+    ...(brief.stoppedAtLimit
+      ? [
+          `Research stopped at the ${LIMIT_NAMES[brief.stoppedAtLimit]}, so this Report covers only what was gathered by then.`,
+        ]
+      : []),
     '## How much they produce',
     `Tidal power plants produce modest amounts of electricity. Worldwide they add up to only about 500 MW, a tiny share of global electricity${encyclopedia}.`,
     [

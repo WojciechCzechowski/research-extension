@@ -4,11 +4,11 @@
 
 **Blocked by:** 03 (Full Run lifecycle), 04 (Happy-path fake web)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `writeNow` and `cancel` commands sent one way from the UI
-- [ ] "Write report now" moves a `running` Run to `writing`
-- [ ] Cancel asks for confirmation in a native `<dialog>` (it discards the research); confirmed Cancel moves the Run to `cancelled`
-- [ ] Step, page and whole-Run time limits move the Run to `writing`; the Report states it stopped at a limit
-- [ ] Start is disabled while a Run is active, with the reason shown as text
-- [ ] Seam 1 tests: write-now, cancel, each limit; Seam 2 test: Start disabled with reason, commands sent
+- [x] `writeNow` and `cancel` commands sent one way from the UI
+- [x] "Write report now" moves a `running` Run to `writing`
+- [x] Cancel asks for confirmation in a native `<dialog>` (it discards the research); confirmed Cancel moves the Run to `cancelled`
+- [x] Step, page and whole-Run time limits move the Run to `writing`; the Report states it stopped at a limit
+- [x] Start is disabled while a Run is active, with the reason shown as text
+- [x] Seam 1 tests: write-now, cancel, each limit; Seam 2 test: Start disabled with reason, commands sent

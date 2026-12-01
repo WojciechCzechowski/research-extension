@@ -1,4 +1,4 @@
-import type { Run, RunError, RunOf, StoppedIn } from '../shared/run';
+import type { LimitKind, Run, RunError, RunOf, StoppedIn } from '../shared/run';
 
 // The Run lifecycle as one pure function (ADR 0008). It only changes a Run's
 // status and the fields that belong to it; Steps and the Report written so far
@@ -21,7 +21,7 @@ import type { Run, RunError, RunOf, StoppedIn } from '../shared/run';
 // transition: the engine creates it as `running`.
 
 export type RunEvent =
-  | { type: 'finish'; language: string }
+  | { type: 'finish'; language: string; stoppedAtLimit?: LimitKind }
   | { type: 'reportComplete'; report: string }
   | { type: 'cancel' }
   | { type: 'fail'; error: RunError }
@@ -50,6 +50,7 @@ export function transition(run: Run, event: RunEvent): Transition {
                 status: 'writing',
                 language: event.language,
                 report: '',
+                ...limitField(event.stoppedAtLimit),
               })
             : reject();
         case 'reportComplete':
@@ -59,6 +60,7 @@ export function transition(run: Run, event: RunEvent): Transition {
                 status: 'done',
                 language: run.language,
                 report: event.report,
+                ...limitField(run.stoppedAtLimit),
               })
             : reject();
         case 'cancel':
@@ -71,9 +73,17 @@ export function transition(run: Run, event: RunEvent): Transition {
             error: event.error,
           });
         case 'interrupt':
-          return accept({ ...commonFields(run), status: 'interrupted', stoppedIn: phaseOf(run) });
+          return accept({
+            ...commonFields(run),
+            status: 'interrupted',
+            stoppedIn: phaseOf(run),
+          });
         case 'goOffline':
-          return accept({ ...commonFields(run), status: 'paused', stoppedIn: phaseOf(run) });
+          return accept({
+            ...commonFields(run),
+            status: 'paused',
+            stoppedIn: phaseOf(run),
+          });
         default:
           return reject();
       }
@@ -107,13 +117,27 @@ function commonFields(run: Run) {
 function phaseOf(run: RunOf<'running' | 'writing'>): StoppedIn {
   return run.status === 'running'
     ? { phase: 'running' }
-    : { phase: 'writing', language: run.language };
+    : {
+        phase: 'writing',
+        language: run.language,
+        ...limitField(run.stoppedAtLimit),
+      };
 }
 
 function backInPhase(run: RunOf<'paused' | 'interrupted' | 'failed'>): Run {
   return run.stoppedIn.phase === 'running'
     ? { ...commonFields(run), status: 'running' }
-    : { ...commonFields(run), status: 'writing', language: run.stoppedIn.language, report: '' };
+    : {
+        ...commonFields(run),
+        status: 'writing',
+        language: run.stoppedIn.language,
+        report: '',
+        ...limitField(run.stoppedIn.stoppedAtLimit),
+      };
+}
+
+function limitField(stoppedAtLimit: LimitKind | undefined) {
+  return stoppedAtLimit ? { stoppedAtLimit } : {};
 }
 
 function assertNever(value: never): never {

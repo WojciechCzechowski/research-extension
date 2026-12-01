@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { sendCommand } from '../shared/commands';
-import { DEFAULT_LIMITS, SLOW_STEP_MS } from '../shared/limits';
+import { DEFAULT_LIMITS, LIMIT_NAMES, SLOW_STEP_MS } from '../shared/limits';
 import {
   isActive,
   isRun,
@@ -37,6 +37,7 @@ export function SidePanel() {
 function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
   const [question, setQuestion] = useState('');
   const trimmed = question.trim();
+  const reasonId = useId();
 
   const start = (event: FormEvent) => {
     event.preventDefault();
@@ -52,9 +53,18 @@ function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
         value={question}
         onChange={(event) => setQuestion(event.target.value)}
       />
-      <button type="submit" disabled={!trimmed || runIsActive}>
+      <button
+        type="submit"
+        disabled={!trimmed || runIsActive}
+        aria-describedby={runIsActive ? reasonId : undefined}
+      >
         Start
       </button>
+      {runIsActive && (
+        <p id={reasonId}>
+          A Run is already in progress. Cancel it or wait for it to finish to start another.
+        </p>
+      )}
     </form>
   );
 }
@@ -74,11 +84,53 @@ function RunView({ run }: { run: Run }) {
     <section aria-labelledby="run-question">
       <h2 id="run-question">{run.question}</h2>
       <p>{statusText[run.status]}</p>
+      {(run.status === 'writing' || run.status === 'done') && run.stoppedAtLimit && (
+        <p>
+          Stopped at the {LIMIT_NAMES[run.stoppedAtLimit]}, so the Report covers what was gathered by
+          then.
+        </p>
+      )}
+      {isActive(run) && <RunControls run={run} />}
       <ErrorBoundary fallback={<SectionFailed />}>
         <StepList run={run} />
       </ErrorBoundary>
       {(run.status === 'writing' || run.status === 'done') && <Report run={run} />}
     </section>
+  );
+}
+
+// "Write report now" keeps the research gathered so far; Cancel discards it, so
+// it asks first in a native dialog.
+function RunControls({ run }: { run: Run }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  return (
+    <div>
+      {run.status === 'running' && (
+        <button type="button" onClick={() => sendCommand({ type: 'writeNow' })}>
+          Write report now
+        </button>
+      )}
+      <button type="button" onClick={() => dialog.current?.showModal()}>
+        Cancel Run
+      </button>
+      <dialog ref={dialog} aria-labelledby={titleId}>
+        <h2 id={titleId}>Cancel this Run?</h2>
+        <p>Cancelling will discard what has been gathered so far. No Report will be written.</p>
+        <button
+          type="button"
+          onClick={() => {
+            dialog.current?.close();
+            sendCommand({ type: 'cancel' });
+          }}
+        >
+          Discard and cancel
+        </button>
+        <button type="button" onClick={() => dialog.current?.close()}>
+          Keep the Run
+        </button>
+      </dialog>
+    </div>
   );
 }
 
