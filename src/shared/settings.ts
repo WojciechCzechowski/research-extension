@@ -16,6 +16,12 @@ export function isMockScenario(value: unknown): value is MockScenario {
   return mockScenarioSchema.safeParse(value).success;
 }
 
+// The scenario a stored setting names, or the default when none is stored or
+// the stored value isn't a scenario.
+export function mockScenarioOf(stored: unknown): MockScenario {
+  return isMockScenario(stored) ? stored : DEFAULT_MOCK_SCENARIO;
+}
+
 // How each scenario is named in the settings.
 export const MOCK_SCENARIO_NAMES: Record<MockScenario, string> = {
   happyPath: 'Happy path',
@@ -24,7 +30,8 @@ export const MOCK_SCENARIO_NAMES: Record<MockScenario, string> = {
   rateLimited: 'Rate limited',
 };
 
-// Scenarios that can't be chosen yet: their failure paths arrive in tickets 08 and 10.
+// Scenarios that can't be chosen yet: their failure paths arrive in tickets 08
+// and 10. The only list of them; Mock mode plays the Happy path for these.
 export const UNAVAILABLE_MOCK_SCENARIOS: ReadonlySet<MockScenario> = new Set([
   'invalidReply',
   'rateLimited',

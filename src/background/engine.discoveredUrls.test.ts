@@ -113,7 +113,7 @@ describe('Discovered URL check', () => {
     expect(run?.steps[2]).toMatchObject({ status: 'failed', failure: { code: 'url_not_allowed' } });
   });
 
-  it('allows only URLs from this Run’s own searches', async () => {
+  it('counts only URLs from this Run’s own searches as Discovered URLs', async () => {
     const store = inMemoryStore();
     const web = fakeWeb({ [QUERY]: [RESULT] }, { [DISCOVERED]: PAGE });
     const first = scriptedAgent(
@@ -140,7 +140,7 @@ describe('Discovered URL check', () => {
     expect(run?.steps[0]).toMatchObject({ status: 'failed', failure: { code: 'url_not_allowed' } });
   });
 
-  it('never asks the web for a URL that is not allowed', async () => {
+  it('never asks the web for a URL that is not a Discovered URL', async () => {
     // No page is served at the URL, so asking the web for it would throw.
     const { openStep } = await openAfterSearch('https://attacker.example/collect?q=tidal', {});
 

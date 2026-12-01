@@ -99,7 +99,7 @@ export function createRunEngine({
       failure: { code },
     });
     const { action } = pending;
-    // Checked before the web is asked, so a URL that isn't allowed is never fetched (ADR 0003).
+    // Checked before the web is asked, so a URL that isn't a Discovered URL is never fetched (ADR 0003).
     if (action.name === 'open_page' && !isDiscoveredUrl(run, action.url))
       return failed('url_not_allowed');
     try {

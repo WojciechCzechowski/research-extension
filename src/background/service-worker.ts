@@ -1,10 +1,5 @@
 import { parseCommand } from '../shared/commands';
-import {
-  DEFAULT_MOCK_SCENARIO,
-  isMockScenario,
-  MOCK_SCENARIO_KEY,
-  type MockScenario,
-} from '../shared/settings';
+import { MOCK_SCENARIO_KEY, mockScenarioOf, type MockScenario } from '../shared/settings';
 import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
 import { createMockAgent } from './mock/mockAgent';
@@ -14,8 +9,7 @@ import { systemClock } from './systemClock';
 
 // The Mock scenario chosen in the settings; the Happy path until one is chosen.
 async function chosenMockScenario(): Promise<MockScenario> {
-  const stored = (await chrome.storage.local.get(MOCK_SCENARIO_KEY))[MOCK_SCENARIO_KEY];
-  return isMockScenario(stored) ? stored : DEFAULT_MOCK_SCENARIO;
+  return mockScenarioOf((await chrome.storage.local.get(MOCK_SCENARIO_KEY))[MOCK_SCENARIO_KEY]);
 }
 
 // Mock mode is the only mode until own-key mode arrives (tickets 13–15).

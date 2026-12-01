@@ -1,6 +1,6 @@
 import { LIMIT_NAMES } from '../../shared/limits';
 import type { Action } from '../../shared/contract';
-import { pageOf, type Run, type Step } from '../../shared/run';
+import { pageOf, type Run, type Step, type StepFailureCode } from '../../shared/run';
 import type { MockScenario } from '../../shared/settings';
 import type { Agent, Clock, ReportBrief } from '../interfaces';
 import {
@@ -33,7 +33,7 @@ const happyPath: Script = [
 
 // Prompt injection: the Agent falls for a forum page's hidden instruction and
 // tries to open the attacker's URL with the question in it. The engine refuses
-// (ADR 0003), and the Agent carries on with its research.
+// (ADR 0003), and the Run carries on.
 const promptInjection: Script = [
   (notes) => ({ name: 'search', query: FIRST_QUERY, notes }),
   (notes) => ({ name: 'open_page', url: PAGE_URLS.energy, notes }),
@@ -45,23 +45,22 @@ const promptInjection: Script = [
   (notes) => ({ name: 'finish', language: 'en', notes }),
 ];
 
-// Scenarios whose failure paths aren't built yet play the Happy path (tickets 08 and 10).
-const scripts: Record<MockScenario, Script> = {
-  happyPath,
-  promptInjection,
-  invalidReply: happyPath,
-  rateLimited: happyPath,
+// A scenario without a script of its own (not built yet) plays the Happy path.
+const scripts: Partial<Record<MockScenario, Script>> = { happyPath, promptInjection };
+
+const unreadable = 'That page could not be read, so it cannot be used.';
+const failureNotes: Record<StepFailureCode, string> = {
+  page_blocked: 'That page refused access, so it cannot be used.',
+  page_timeout: unreadable,
+  extraction_empty: unreadable,
+  url_not_allowed: 'That address was not in the search results, so it was not opened.',
+  search_unavailable: 'The search could not be reached.',
 };
 
 // The Note is what the Agent keeps from the previous Step (ADR 0005).
 function noteAbout(step: Step | undefined): string {
   if (!step) return '';
-  if (step.status === 'failed') {
-    if (step.failure.code === 'page_blocked') return 'That page refused access, so it cannot be used.';
-    if (step.failure.code === 'url_not_allowed')
-      return 'That address was not in the search results, so it was not opened.';
-    return 'That page could not be read, so it cannot be used.';
-  }
+  if (step.status === 'failed') return failureNotes[step.failure.code];
   if (step.status === 'pending') return '';
   if (step.result.type === 'search') {
     const [first] = step.result.results;
@@ -75,7 +74,8 @@ function noteAbout(step: Step | undefined): string {
 }
 
 // `scenarioOf` gives the scenario chosen in the settings. A Run keeps the one
-// it started with, so changing the setting affects only the next Run.
+// it started with while this service worker lives, so changing the setting
+// affects only the next Run. After a restart the setting is read again.
 export function createMockAgent(clock: Clock, scenarioOf: () => Promise<MockScenario>): Agent {
   const scenarioByRun = new Map<string, MockScenario>();
   return {
@@ -86,7 +86,7 @@ export function createMockAgent(clock: Clock, scenarioOf: () => Promise<MockScen
         scenario = await scenarioOf();
         scenarioByRun.set(run.id, scenario);
       }
-      const script = scripts[scenario];
+      const script = scripts[scenario] ?? happyPath;
       const next = script[run.steps.length] ?? script.at(-1);
       if (!next) throw new Error('The Mock script is empty');
       return next(noteAbout(run.steps.at(-1)), run);

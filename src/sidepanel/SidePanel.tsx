@@ -13,9 +13,9 @@ import {
   type Step,
 } from '../shared/run';
 import {
-  DEFAULT_MOCK_SCENARIO,
   isMockScenario,
   MOCK_SCENARIO_KEY,
+  mockScenarioOf,
   MOCK_SCENARIO_NAMES,
   mockScenarios,
   UNAVAILABLE_MOCK_SCENARIOS,
@@ -231,11 +231,12 @@ function SlowStepMessage({ run }: { run: Run }) {
 // Settings are not Runs, so the panel writes them itself; the service worker
 // reads them when a Run starts.
 function Settings() {
-  const scenario = useStoredValue(MOCK_SCENARIO_KEY, isMockScenario) ?? DEFAULT_MOCK_SCENARIO;
+  const scenario = mockScenarioOf(useStoredValue(MOCK_SCENARIO_KEY, isMockScenario));
+  const headingId = useId();
   const hintId = useId();
   return (
-    <section aria-labelledby="settings-heading">
-      <h2 id="settings-heading">Settings</h2>
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId}>Settings</h2>
       <label htmlFor="mock-scenario">Mock scenario</label>
       <select
         id="mock-scenario"

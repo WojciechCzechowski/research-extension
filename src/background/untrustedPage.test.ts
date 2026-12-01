@@ -26,6 +26,8 @@ function runWith(steps: Step[]): Run {
   };
 }
 
+// The prompt-formatting part of what BYOKAgent sends (Seam 3). Tested on its
+// own until BYOKAgent exists (ticket 14), when these cases move into Seam 3.
 describe('Latest page for the Agent', () => {
   it('is nothing before any page has been read', () => {
     expect(latestPageForAgent(runWith([]))).toBeUndefined();

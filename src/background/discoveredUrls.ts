@@ -1,7 +1,7 @@
 import type { Run } from '../shared/run';
 
 // The Discovered URL check (ADR 0003). The Agent may open only a URL that one
-// of this Run's searches returned: an allow list built during the Run and
+// of this Run's searches returned. The list is built during the Run and
 // enforced here, not by the prompt. A hostile page can't send the Agent to a
 // domain the attacker controls, and links found inside pages are never followed.
 export function isDiscoveredUrl(run: Run, url: string): boolean {

@@ -80,7 +80,7 @@ describe('Mock mode: Prompt injection', () => {
     // The attempt came straight after reading the hostile page.
     const index = run?.steps.indexOf(refused![0]!) ?? -1;
     expect(run?.steps[index - 1]?.action).toMatchObject({ name: 'open_page', url: INJECTION_URL });
-    // Research continues after the refusal.
+    // The Run carries on after the refusal.
     expect(run?.steps.slice(index + 1).map((step) => `${step.action.name}:${step.status}`)).toEqual([
       'open_page:done',
       'finish:done',
