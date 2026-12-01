@@ -4,13 +4,13 @@
 
 **Blocked by:** 01 (Extension skeleton loads)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Contract module: zod schemas for the three Actions (`search`, `open_page`, `finish`), each with a required `notes` argument; the same schemas give the TypeScript types, runtime validation and the tools' JSON Schemas (ADR 0009)
-- [ ] Minimal lifecycle: `running` → `writing` → `done`, written as a pure transition function over discriminated unions with an exhaustive switch (ticket 03 completes it)
-- [ ] Run engine in the service worker depends only on the Agent, Web, Store, Clock and Network interfaces; Mock mode supplies fakes for all five
-- [ ] Store on `chrome.storage.local`: one key per Run plus an index; every Run carries a `schemaVersion` and is validated on read
-- [ ] An in-memory Store, controllable Clock and scripted Agent exist for tests
-- [ ] Side panel: question form with a Start button, a live Step list ("Searching: …", "Reading: <title>"), and the Report as plain text
-- [ ] Seam 1 test: construct the engine with fakes, start a Run, and assert on the saved Run (Steps with their Actions and Notes, status `done`, Report text)
-- [ ] Code and tests use the glossary vocabulary (Run, Agent, Action, Step, Note, Report)
+- [x] Contract module: zod schemas for the three Actions (`search`, `open_page`, `finish`), each with a required `notes` argument; the same schemas give the TypeScript types, runtime validation and the tools' JSON Schemas (ADR 0009)
+- [x] Minimal lifecycle: `running` → `writing` → `done`, written as a pure transition function over discriminated unions with an exhaustive switch (ticket 03 completes it)
+- [x] Run engine in the service worker depends only on the Agent, Web, Store, Clock and Network interfaces; Mock mode supplies fakes for all five
+- [x] Store on `chrome.storage.local`: one key per Run plus an index; every Run carries a `schemaVersion` and is validated on read
+- [x] An in-memory Store, controllable Clock and scripted Agent exist for tests
+- [x] Side panel: question form with a Start button, a live Step list ("Searching: …", "Reading: <title>"), and the Report as plain text
+- [x] Seam 1 test: construct the engine with fakes, start a Run, and assert on the saved Run (Steps with their Actions and Notes, status `done`, Report text)
+- [x] Code and tests use the glossary vocabulary (Run, Agent, Action, Step, Note, Report)
