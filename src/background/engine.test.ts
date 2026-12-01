@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { RUN_INDEX_KEY } from '../shared/run';
+import { createMemoryStorageArea } from '../test/memoryStorageArea';
+import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
+import { createRunEngine } from './engine';
+
+const QUESTION = 'How much energy do tidal power plants produce?';
+const RESULT = {
+  title: 'Tidal power - Encyclopedia',
+  url: 'https://example.org/tidal-power',
+  snippet: 'Tidal power converts the energy of tides into electricity.',
+};
+const PAGE = {
+  title: 'Tidal power',
+  text: 'La Rance produces about 500 GWh a year.',
+};
+
+function setup() {
+  const { agent, seenRuns } = scriptedAgent(
+    [
+      { name: 'search', query: 'tidal power output', notes: '' },
+      {
+        name: 'open_page',
+        url: RESULT.url,
+        notes: 'The encyclopedia entry looks most relevant.',
+      },
+      {
+        name: 'finish',
+        language: 'en',
+        notes: 'La Rance produces about 500 GWh a year.',
+      },
+    ],
+    ['Tidal plants produce ', 'modest amounts of energy.'],
+  );
+  const web = fakeWeb({ 'tidal power output': [RESULT] }, { [RESULT.url]: PAGE });
+  const area = createMemoryStorageArea();
+  const store = inMemoryStore(area);
+  const clock = testClock(1_000);
+  const engine = createRunEngine({
+    agent,
+    web,
+    store,
+    clock,
+    network: onlineNetwork,
+  });
+  return { engine, store, area, seenRuns };
+}
+
+describe('Run engine', () => {
+  it('runs a question to a saved Report, recording each Step with its Action and Note', async () => {
+    const { engine, store } = setup();
+
+    const runId = await engine.startRun(QUESTION);
+
+    const run = await store.getRun(runId);
+    expect(run).toMatchObject({
+      question: QUESTION,
+      status: 'done',
+      language: 'en',
+      report: 'Tidal plants produce modest amounts of energy.',
+    });
+    expect(run?.steps).toMatchObject([
+      {
+        status: 'done',
+        action: { name: 'search', query: 'tidal power output', notes: '' },
+        result: { type: 'search', results: [RESULT] },
+      },
+      {
+        status: 'done',
+        action: {
+          name: 'open_page',
+          url: RESULT.url,
+          notes: 'The encyclopedia entry looks most relevant.',
+        },
+        result: { type: 'page', ...PAGE },
+      },
+      {
+        status: 'done',
+        action: {
+          name: 'finish',
+          notes: 'La Rance produces about 500 GWh a year.',
+        },
+        result: { type: 'finish' },
+      },
+    ]);
+  });
+
+  it('lists the Run in the index', async () => {
+    const { engine, area } = setup();
+
+    const runId = await engine.startRun(QUESTION);
+
+    expect(await area.get(RUN_INDEX_KEY)).toEqual({ [RUN_INDEX_KEY]: [runId] });
+  });
+
+  it('shows the Agent every earlier Step before each decision', async () => {
+    const { engine, seenRuns } = setup();
+
+    await engine.startRun(QUESTION);
+
+    expect(seenRuns.map((run) => run.steps.map((step) => step.action.name))).toEqual([
+      [],
+      ['search'],
+      ['search', 'open_page'],
+    ]);
+  });
+});

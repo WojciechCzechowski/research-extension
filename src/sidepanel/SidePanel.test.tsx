@@ -1,54 +1,141 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { createRunEngine } from '../background/engine';
 import { handleCommand } from '../background/handleCommand';
-import { isCommand } from '../shared/commands';
-import { PING_STATE_KEY } from '../shared/pingState';
+import { createStorageStore, type StorageArea } from '../background/store';
+import { parseCommand } from '../shared/commands';
+import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run, type Step } from '../shared/run';
 import { installFakeChrome } from '../test/fakeChrome';
+import { fakeWeb, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
 import { SidePanel } from './SidePanel';
 
-describe('SidePanel', () => {
-  it('shows that nothing is stored yet', async () => {
-    installFakeChrome();
-    render(<SidePanel />);
+const QUESTION = 'How much energy do tidal power plants produce?';
+const URL = 'https://example.org/tidal-power';
 
-    expect(await screen.findByRole('status')).toHaveProperty(
-      'textContent',
-      'No pings stored yet',
-    );
+function askQuestion(question: string) {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
+    target: { value: question },
   });
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+}
 
-  it('sends a ping command when the button is pressed', () => {
+async function storeRun(storage: StorageArea, run: Run) {
+  await storage.set({ [runKey(run.id)]: run, [RUN_INDEX_KEY]: [run.id] });
+}
+
+const searchStep: Step = {
+  status: 'done',
+  action: { name: 'search', query: 'tidal power output', notes: '' },
+  startedAt: 0,
+  finishedAt: 1,
+  result: { type: 'search', results: [] },
+};
+
+describe('SidePanel', () => {
+  it('sends a start command with the question', () => {
     const { sentMessages } = installFakeChrome();
     render(<SidePanel />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ping service worker' }));
+    askQuestion(`  ${QUESTION} `);
 
-    expect(sentMessages).toEqual([{ type: 'ping' }]);
+    expect(sentMessages).toEqual([{ type: 'start', question: QUESTION }]);
   });
 
-  it('updates from storage after the service worker handles the command', async () => {
-    const { storage, sentMessages } = installFakeChrome();
+  it('does not start without a question', () => {
+    installFakeChrome();
     render(<SidePanel />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Ping service worker' }));
-    const command = sentMessages[0];
-    if (!isCommand(command)) throw new Error('expected a command');
-    await handleCommand(command, storage, () => 0);
-
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toMatch(/^Pings stored: 1 /),
-    );
-    expect(await storage.get(PING_STATE_KEY)).toHaveProperty([PING_STATE_KEY, 'count'], 1);
+    expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', true);
   });
 
-  it('shows a value that was already stored when the panel opens', async () => {
+  it('shows the Steps of an active Run and does not allow starting another', async () => {
     const { storage } = installFakeChrome();
-    await storage.set({ [PING_STATE_KEY]: { count: 5, lastPingAt: 0 } });
+    await storeRun(storage, {
+      schemaVersion: RUN_SCHEMA_VERSION,
+      id: 'r1',
+      question: QUESTION,
+      createdAt: 0,
+      status: 'running',
+      steps: [
+        searchStep,
+        {
+          status: 'pending',
+          action: { name: 'open_page', url: URL, notes: '' },
+          startedAt: 2,
+        },
+      ],
+    });
 
     render(<SidePanel />);
 
+    const steps = await screen.findByRole('list', { name: 'Steps' });
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Searching: tidal power output', `Reading: ${URL}`]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
+      target: { value: 'Another question' },
+    });
+    expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', true);
+  });
+
+  it('runs a question end to end and shows the Steps and the Report', async () => {
+    const { storage, sentMessages } = installFakeChrome();
+    const { agent } = scriptedAgent(
+      [
+        { name: 'search', query: 'tidal power output', notes: '' },
+        {
+          name: 'open_page',
+          url: URL,
+          notes: 'The encyclopedia entry looks relevant.',
+        },
+        {
+          name: 'finish',
+          language: 'en',
+          notes: 'La Rance produces about 500 GWh a year.',
+        },
+      ],
+      ['Tidal plants produce ', 'modest amounts of energy.'],
+    );
+    const engine = createRunEngine({
+      agent,
+      web: fakeWeb(
+        {
+          'tidal power output': [{ title: 'Tidal power', url: URL, snippet: '' }],
+        },
+        {
+          [URL]: {
+            title: 'Tidal power - Encyclopedia',
+            text: 'La Rance produces about 500 GWh a year.',
+          },
+        },
+      ),
+      store: createStorageStore(storage),
+      clock: testClock(),
+      network: onlineNetwork,
+    });
+    render(<SidePanel />);
+
+    askQuestion(QUESTION);
+    const command = parseCommand(sentMessages[0]);
+    if (!command) throw new Error('expected a command');
+    await handleCommand(command, engine);
+
+    const report = await screen.findByRole('region', { name: 'Report' });
+    expect(report.textContent).toContain('Tidal plants produce modest amounts of energy.');
+    const steps = screen.getByRole('list', { name: 'Steps' });
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Searching: tidal power output',
+      'Reading: Tidal power - Encyclopedia',
+      'Finished researching',
+    ]);
     await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toMatch(/^Pings stored: 5 /),
+      expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', false),
     );
   });
 });

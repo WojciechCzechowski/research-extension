@@ -1,5 +1,19 @@
-import { isCommand } from '../shared/commands';
+import { parseCommand } from '../shared/commands';
+import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
+import { createMockAgent } from './mock/mockAgent';
+import { createMockWeb } from './mock/mockWeb';
+import { createStorageStore } from './store';
+import { systemClock } from './systemClock';
+
+// Mock mode is the only mode until own-key mode arrives (tickets 13–15).
+const engine = createRunEngine({
+  agent: createMockAgent(systemClock),
+  web: createMockWeb(systemClock),
+  store: createStorageStore(chrome.storage.local),
+  clock: systemClock,
+  network: { isOnline: () => navigator.onLine },
+});
 
 // Open the side panel when the toolbar button is clicked.
 chrome.runtime.onInstalled.addListener(() => {
@@ -11,9 +25,10 @@ chrome.runtime.onInstalled.addListener(() => {
 // Listeners must be registered synchronously at the top level so Chrome
 // delivers messages that wake a stopped service worker.
 chrome.runtime.onMessage.addListener((message: unknown) => {
-  if (!isCommand(message)) return;
-  handleCommand(message, chrome.storage.local).catch((error: unknown) =>
-    console.error('Command failed', message, error),
+  const command = parseCommand(message);
+  if (!command) return;
+  handleCommand(command, engine).catch((error: unknown) =>
+    console.error('Command failed', command, error),
   );
   // No sendResponse: commands are one-way.
 });

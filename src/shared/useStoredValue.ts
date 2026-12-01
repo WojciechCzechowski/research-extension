@@ -2,14 +2,16 @@ import { useEffect, useState } from 'react';
 
 // Reads one chrome.storage.local key and follows it through onChanged.
 // The UI is a view of storage (ADR 0007): this is the only way it gets data.
-// Values that fail `isValid` are treated as missing.
+// Values that fail `isValid` are treated as missing. With no key, nothing is read.
 export function useStoredValue<T>(
-  key: string,
+  key: string | undefined,
   isValid: (value: unknown) => value is T,
 ): T | undefined {
   const [value, setValue] = useState<T | undefined>(undefined);
 
   useEffect(() => {
+    setValue(undefined);
+    if (key === undefined) return;
     let initialReadWanted = true;
     const accept = (raw: unknown) => setValue(isValid(raw) ? raw : undefined);
 
