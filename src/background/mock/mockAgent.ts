@@ -1,3 +1,4 @@
+import { LIMIT_NAMES } from '../../shared/limits';
 import type { Action } from '../../shared/contract';
 import { pageOf, type Step } from '../../shared/run';
 import type { Agent, Clock, ReportBrief } from '../interfaces';
@@ -57,12 +58,6 @@ export function createMockAgent(clock: Clock): Agent {
   };
 }
 
-const limitName = {
-  steps: 'step limit',
-  pages: 'page limit',
-  time: 'time limit',
-} as const;
-
 // The Happy path Report, citing each fact's Source by the number the brief
 // gives it, as a real Agent would. A Source that was not read is not cited.
 function happyPathReport(brief: ReportBrief): string {
@@ -78,7 +73,7 @@ function happyPathReport(brief: ReportBrief): string {
     `This Mock mode Report answers: "${brief.question}"`,
     ...(brief.stoppedAtLimit
       ? [
-          `Research stopped at the ${limitName[brief.stoppedAtLimit]}, so this Report covers only what was gathered by then.`,
+          `Research stopped at the ${LIMIT_NAMES[brief.stoppedAtLimit]}, so this Report covers only what was gathered by then.`,
         ]
       : []),
     '## How much they produce',

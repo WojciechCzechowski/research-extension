@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { sendCommand } from '../shared/commands';
-import { DEFAULT_LIMITS, SLOW_STEP_MS } from '../shared/limits';
+import { DEFAULT_LIMITS, LIMIT_NAMES, SLOW_STEP_MS } from '../shared/limits';
 import {
   isActive,
   isRun,
@@ -8,7 +8,6 @@ import {
   pageOf,
   RUN_INDEX_KEY,
   runKey,
-  type LimitKind,
   type Run,
   type StepFailureCode,
   type Step,
@@ -87,7 +86,7 @@ function RunView({ run }: { run: Run }) {
       <p>{statusText[run.status]}</p>
       {(run.status === 'writing' || run.status === 'done') && run.stoppedAtLimit && (
         <p>
-          Stopped at the {limitText[run.stoppedAtLimit]}, so the Report covers what was gathered by
+          Stopped at the {LIMIT_NAMES[run.stoppedAtLimit]}, so the Report covers what was gathered by
           then.
         </p>
       )}
@@ -99,12 +98,6 @@ function RunView({ run }: { run: Run }) {
     </section>
   );
 }
-
-const limitText: Record<LimitKind, string> = {
-  steps: 'step limit',
-  pages: 'page limit',
-  time: 'time limit',
-};
 
 // "Write report now" keeps the research gathered so far; Cancel discards it, so
 // it asks first in a native dialog.
@@ -119,11 +112,11 @@ function RunControls({ run }: { run: Run }) {
         </button>
       )}
       <button type="button" onClick={() => dialog.current?.showModal()}>
-        Cancel run
+        Cancel Run
       </button>
       <dialog ref={dialog} aria-labelledby={titleId}>
-        <h2 id={titleId}>Cancel this run?</h2>
-        <p>Cancelling will discard the research gathered so far. No Report will be written.</p>
+        <h2 id={titleId}>Cancel this Run?</h2>
+        <p>Cancelling will discard what has been gathered so far. No Report will be written.</p>
         <button
           type="button"
           onClick={() => {
@@ -134,7 +127,7 @@ function RunControls({ run }: { run: Run }) {
           Discard and cancel
         </button>
         <button type="button" onClick={() => dialog.current?.close()}>
-          Keep researching
+          Keep the Run
         </button>
       </dialog>
     </div>

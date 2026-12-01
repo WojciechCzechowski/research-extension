@@ -308,10 +308,10 @@ describe('SidePanel', () => {
       await storeRun(storage, runningRun([searchStep]));
       render(<SidePanel />);
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel Run' }));
 
       expect(sentMessages).toEqual([]);
-      const dialog = screen.getByRole('dialog', { name: 'Cancel this run?' });
+      const dialog = screen.getByRole('dialog', { name: 'Cancel this Run?' });
       expect(dialog.textContent).toContain('discard');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Discard and cancel' }));
       expect(sentMessages).toEqual([{ type: 'cancel' }]);
@@ -322,9 +322,9 @@ describe('SidePanel', () => {
       await storeRun(storage, runningRun([searchStep]));
       render(<SidePanel />);
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Cancel run' }));
-      const dialog = screen.getByRole('dialog', { name: 'Cancel this run?' });
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Keep researching' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel Run' }));
+      const dialog = screen.getByRole('dialog', { name: 'Cancel this Run?' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Keep the Run' }));
 
       expect(sentMessages).toEqual([]);
       expect(screen.queryByRole('dialog')).toBeNull();

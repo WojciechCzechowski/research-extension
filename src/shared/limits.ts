@@ -1,5 +1,6 @@
-// The limits a Run works within. Fixed for now; ticket 06 enforces them and
-// ticket 13 lets the user change them.
+import type { LimitKind } from './run';
+
+// The limits a Run works within. Fixed for now; ticket 13 lets the user change them.
 export const DEFAULT_LIMITS = {
   maxSteps: 20,
   maxPages: 8,
@@ -19,3 +20,10 @@ export const REPORT_EXCERPT_CHARS = 4_000;
 
 // While the Report streams, it is saved at most this often (ADR 0007).
 export const REPORT_SAVE_INTERVAL_MS = 150;
+
+// How each limit is named in text shown to the user.
+export const LIMIT_NAMES: Record<LimitKind, string> = {
+  steps: 'step limit',
+  pages: 'page limit',
+  time: 'time limit',
+};
