@@ -260,9 +260,9 @@ describe('SidePanel', () => {
 
       render(<SidePanel />);
 
-      const start = await screen.findByRole('button', { name: 'Start' });
+      const reason = await screen.findByText(/A Run is already in progress/);
+      const start = screen.getByRole('button', { name: 'Start' });
       expect(start).toHaveProperty('disabled', true);
-      const reason = screen.getByText(/A Run is already in progress/);
       expect(start.getAttribute('aria-describedby')).toBe(reason.id);
     });
 
