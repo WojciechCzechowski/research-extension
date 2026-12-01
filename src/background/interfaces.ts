@@ -19,6 +19,8 @@ export interface Web {
 export interface Store {
   // Undefined when the Run is missing or fails validation.
   getRun(id: string): Promise<Run | undefined>;
+  // The Run that is still working or paused, if there is one (see `isActive`).
+  getActiveRun(): Promise<Run | undefined>;
   // Saves a new Run and adds it to the index.
   addRun(run: Run): Promise<void>;
   saveRun(run: Run): Promise<void>;

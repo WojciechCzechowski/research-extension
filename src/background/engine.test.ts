@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Agent } from './interfaces';
 import { RUN_INDEX_KEY } from '../shared/run';
 import { createMemoryStorageArea } from '../test/memoryStorageArea';
 import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
@@ -103,5 +104,57 @@ describe('Run engine', () => {
       ['search'],
       ['search', 'open_page'],
     ]);
+  });
+
+  it('rejects a second Run while one is active, and accepts one once it is done', async () => {
+    const { agent: scripted } = scriptedAgent(
+      [{ name: 'finish', language: 'en', notes: '' }],
+      ['Report'],
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let entered!: () => void;
+    const decisionStarted = new Promise<void>((resolve) => (entered = resolve));
+    const agent: Agent = {
+      async decide(run) {
+        entered();
+        await held;
+        return scripted.decide(run);
+      },
+      writeReport: (run) => scripted.writeReport(run),
+    };
+    const store = inMemoryStore();
+    const engine = createRunEngine({
+      agent,
+      web: fakeWeb({}, {}),
+      store,
+      clock: testClock(),
+      network: onlineNetwork,
+    });
+
+    const first = engine.startRun(QUESTION);
+    await decisionStarted;
+
+    await expect(engine.startRun('Another question')).rejects.toThrow(/already active/);
+    release();
+    const firstId = await first;
+
+    expect((await store.getRun(firstId))?.status).toBe('done');
+    await expect(engine.startRun('Another question')).rejects.toThrow('no Actions left');
+  });
+
+  it('rejects two Runs started at the same moment', async () => {
+    const { engine } = setup();
+
+    const results = await Promise.allSettled([
+      engine.startRun(QUESTION),
+      engine.startRun(QUESTION),
+    ]);
+
+    expect(results[0]?.status).toBe('fulfilled');
+    expect(results[1]).toMatchObject({
+      status: 'rejected',
+      reason: { message: expect.stringMatching(/already active/) },
+    });
   });
 });
