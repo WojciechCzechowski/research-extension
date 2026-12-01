@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] TypeScript + React + Vite project using only the approved dependencies in SPEC.md
-- [ ] Plain multi-entry Vite config builds the side panel and service worker (module) entries; offscreen document and full-report page entries are NOT added yet (tickets 15 and 18 add them)
-- [ ] Manifest V3 with `minimum_chrome_version` 116 and the side panel wired to open from the toolbar action; only the permissions this ticket needs are declared (later tickets add theirs)
-- [ ] The side panel sends a one-way command; the service worker is the only writer to storage; the panel updates only from `chrome.storage.onChanged` (no request/response messaging)
-- [ ] Vitest runs (with jsdom and Testing Library available) and a trivial test passes
-- [ ] `npm run build` output loads unpacked in Chrome without errors; the round-trip works by hand
-- [ ] Scripts for build, dev/watch, test and type-check are documented in a short section of the README
+- [x] TypeScript + React + Vite project using only the approved dependencies in SPEC.md
+- [x] Plain multi-entry Vite config builds the side panel and service worker (module) entries; offscreen document and full-report page entries are NOT added yet (tickets 15 and 18 add them)
+- [x] Manifest V3 with `minimum_chrome_version` 116 and the side panel wired to open from the toolbar action; only the permissions this ticket needs are declared (later tickets add theirs)
+- [x] The side panel sends a one-way command; the service worker is the only writer to storage; the panel updates only from `chrome.storage.onChanged` (no request/response messaging)
+- [x] Vitest runs (with jsdom and Testing Library available) and a trivial test passes
+- [x] `npm run build` output loads unpacked in Chrome without errors; the round-trip works by hand
+- [x] Scripts for build, dev/watch, test and type-check are documented in a short section of the README
