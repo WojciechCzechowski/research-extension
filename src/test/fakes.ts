@@ -65,6 +65,25 @@ export function testClock(start = 1_000): Clock {
   };
 }
 
+// Time only moves when the test calls `advance`; sleeps resolve once their time
+// has come. For code that waits alongside other work, such as a delayed save.
+export function manualClock(start = 0) {
+  let now = start;
+  const timers: Array<{ due: number; resolve: () => void }> = [];
+  const clock: Clock = {
+    now: () => now,
+    sleep: (ms) => new Promise<void>((resolve) => timers.push({ due: now + ms, resolve })),
+  };
+  const advance = (ms: number) => {
+    now += ms;
+    for (const timer of timers.filter(({ due }) => due <= now)) {
+      timers.splice(timers.indexOf(timer), 1);
+      timer.resolve();
+    }
+  };
+  return { clock, advance };
+}
+
 export const onlineNetwork: Network = { isOnline: () => true };
 
 export function inMemoryStore(area: StorageArea = createMemoryStorageArea()): Store {

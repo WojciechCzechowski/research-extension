@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import type { Run } from '../shared/run';
+import type { RunOf } from '../shared/run';
 import { domainOf, sourcesOf, type Source } from '../shared/sources';
 import { ErrorBoundary } from './ErrorBoundary';
-import { citedSources, parseReport, type Block, type Inline } from './reportMarkup';
+import { parseReport, type Block, type Inline } from './reportMarkup';
 
-type ReportRun = Extract<Run, { status: 'writing' | 'done' }>;
+type ReportRun = RunOf<'writing' | 'done'>;
 
 // The Report and its Sources, as it streams and once it is done. It is busy
 // while streaming and never announced word by word (ADR 0011). If it can't be
@@ -29,15 +29,17 @@ type LinkIds = ReturnType<typeof useLinkIds>;
 
 function RenderedReport({ run }: { run: ReportRun }) {
   const ids = useLinkIds();
-  const blocks = useMemo(() => parseReport(run.report), [run.report]);
+  const { blocks, cited } = useMemo(() => parseReport(run.report), [run.report]);
   const sources = useMemo(() => sourcesOf(run), [run]);
   const sourceByNumber = new Map(sources.map((source) => [source.number, source]));
-  const inline = (content: Inline[]) => renderInline(content, sourceByNumber, ids);
+  const renderContent = (content: Inline[]) => renderInline(content, sourceByNumber, ids);
 
   return (
     <>
-      <ReportRegion run={run}>{blocks.map((block, index) => renderBlock(block, index, inline))}</ReportRegion>
-      <SourcesList sources={sources} cited={citedSources(blocks)} ids={ids} />
+      <ReportRegion run={run}>
+        {blocks.map((block, index) => renderBlock(block, index, renderContent))}
+      </ReportRegion>
+      <SourcesList sources={sources} cited={cited} ids={ids} />
     </>
   );
 }
@@ -56,20 +58,20 @@ function ReportRegion({ run, children }: { run: ReportRun; children: ReactNode }
   );
 }
 
-function renderBlock(block: Block, key: number, inline: (content: Inline[]) => ReactNode) {
+function renderBlock(block: Block, key: number, renderContent: (content: Inline[]) => ReactNode) {
   switch (block.type) {
     case 'heading': {
       const Heading = `h${block.level}` as const;
-      return <Heading key={key}>{inline(block.content)}</Heading>;
+      return <Heading key={key}>{renderContent(block.content)}</Heading>;
     }
     case 'paragraph':
-      return <p key={key}>{inline(block.content)}</p>;
+      return <p key={key}>{renderContent(block.content)}</p>;
     case 'list': {
       const List = block.ordered ? 'ol' : 'ul';
       return (
         <List key={key}>
           {block.items.map((item, index) => (
-            <li key={index}>{inline(item)}</li>
+            <li key={index}>{renderContent(item)}</li>
           ))}
         </List>
       );
@@ -99,6 +101,8 @@ function renderInline(content: Inline[], sources: Map<number, Source>, ids: Link
 // Esc (WCAG 1.4.13).
 function Citation({ source, id, href }: { source: Source; id: string | undefined; href: string }) {
   const [open, setOpen] = useState(false);
+  // The name already says the title, so only the domain is added as a description.
+  const domainId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -119,6 +123,7 @@ function Citation({ source, id, href }: { source: Source; id: string | undefined
         id={id}
         href={href}
         aria-label={`Source ${source.number}: ${source.title}`}
+        aria-describedby={open ? domainId : undefined}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
       >
@@ -127,7 +132,9 @@ function Citation({ source, id, href }: { source: Source; id: string | undefined
       {open && (
         <span role="tooltip" className="citation-preview">
           <span className="citation-preview-title">{source.title}</span>
-          <span className="citation-preview-domain">{domainOf(source.url)}</span>
+          <span id={domainId} className="citation-preview-domain">
+            {domainOf(source.url)}
+          </span>
         </span>
       )}
     </span>

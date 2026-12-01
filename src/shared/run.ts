@@ -113,6 +113,7 @@ export const runSchema = z.discriminatedUnion('status', [
 ]);
 export type Run = z.infer<typeof runSchema>;
 export type RunStatus = Run['status'];
+export type RunOf<Status extends RunStatus> = Extract<Run, { status: Status }>;
 
 // A Run that is still working, or will carry on by itself (`paused`). Only one
 // Run can be active at a time (ADR 0008).

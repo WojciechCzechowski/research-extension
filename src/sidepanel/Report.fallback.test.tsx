@@ -11,7 +11,6 @@ vi.mock('./reportMarkup', () => ({
   parseReport: () => {
     throw new Error('Report markup failed');
   },
-  citedSources: () => new Set(),
 }));
 
 const REPORT = 'La Rance produces about 500 GWh a year [1].\n\n## Impact';

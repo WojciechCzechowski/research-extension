@@ -1,4 +1,4 @@
-import type { Run, RunError, StoppedIn } from '../shared/run';
+import type { Run, RunError, RunOf, StoppedIn } from '../shared/run';
 
 // The Run lifecycle as one pure function (ADR 0008). It only changes a Run's
 // status and the fields that belong to it; Steps and the Report written so far
@@ -31,8 +31,6 @@ export type RunEvent =
   | { type: 'resume' };
 
 export type Transition = { accepted: true; run: Run } | { accepted: false; reason: string };
-
-type RunOf<Status extends Run['status']> = Extract<Run, { status: Status }>;
 
 export function transition(run: Run, event: RunEvent): Transition {
   const accept = (next: Run): Transition => ({ accepted: true, run: next });

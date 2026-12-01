@@ -27,12 +27,14 @@ type RawBlock =
   | { type: 'paragraph'; lines: string[] }
   | { type: 'list'; ordered: boolean; items: string[] };
 
-export function parseReport(text: string): Block[] {
+// `cited` holds the Source numbers the Report cites, so the Sources list knows
+// which have a Citation to go back to.
+export function parseReport(text: string): { blocks: Block[]; cited: Set<number> } {
   const cited = new Set<number>();
   const inline = (raw: string) => parseInline(raw, cited);
   const rebase = headingRebaser();
 
-  return splitBlocks(text).map((block): Block => {
+  const blocks = splitBlocks(text).map((block): Block => {
     switch (block.type) {
       case 'heading':
         return { type: 'heading', level: rebase(block.depth), content: inline(block.text) };
@@ -42,19 +44,7 @@ export function parseReport(text: string): Block[] {
         return { type: 'list', ordered: block.ordered, items: block.items.map(inline) };
     }
   });
-}
-
-// The Source numbers the Report cites, so the Sources list knows which have a Citation to go back to.
-export function citedSources(blocks: Block[]): Set<number> {
-  const numbers = new Set<number>();
-  const visit = (content: Inline[]) => {
-    for (const part of content) if (part.type === 'citation') numbers.add(part.number);
-  };
-  for (const block of blocks) {
-    if (block.type === 'list') block.items.forEach(visit);
-    else visit(block.content);
-  }
-  return numbers;
+  return { blocks, cited };
 }
 
 function splitBlocks(text: string): RawBlock[] {

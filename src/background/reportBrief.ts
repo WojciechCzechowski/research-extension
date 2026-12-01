@@ -1,11 +1,11 @@
 import { REPORT_EXCERPT_CHARS } from '../shared/limits';
-import type { Run } from '../shared/run';
+import type { RunOf } from '../shared/run';
 import { sourcesOf } from '../shared/sources';
 import type { ReportBrief } from './interfaces';
 
 // What the Agent writes the Report from (ADR 0004, ADR 0005): the question,
 // every Note, and each Source's text cut to a fixed length.
-export function reportBriefOf(run: Extract<Run, { status: 'writing' }>): ReportBrief {
+export function reportBriefOf(run: RunOf<'writing'>): ReportBrief {
   return {
     question: run.question,
     language: run.language,

@@ -77,20 +77,47 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
 
   // Saves the Report as it streams, at most every REPORT_SAVE_INTERVAL_MS, so
   // the UI can show it as it is written without a save per chunk (ADR 0007).
-  // Whatever arrived since the last save is saved with the finished Run.
+  // Text that arrives within the interval is saved once it is over, even if
+  // the stream has stalled. Saves are queued, so a draft can never land after
+  // the finished Run.
   async function writeReport(run: Run): Promise<Run> {
-    if (run.status !== 'writing') throw new Error(`Cannot write the Report while the Run is ${run.status}`);
+    if (run.status !== 'writing')
+      throw new Error(`Cannot write the Report while the Run is ${run.status}`);
     let draft = run;
     let lastSavedAt = -Infinity;
-    for await (const chunk of agent.writeReport(reportBriefOf(run))) {
-      draft = { ...draft, report: draft.report + chunk };
-      if (clock.now() - lastSavedAt >= REPORT_SAVE_INTERVAL_MS) {
-        lastSavedAt = clock.now();
-        await store.saveRun(draft);
+    let finished = false;
+    let laterSaveScheduled = false;
+    let saves = Promise.resolve();
+    const enqueueSave = (next: Run) => {
+      saves = saves.then(() => store.saveRun(next));
+      return saves;
+    };
+    const saveDraft = () => {
+      lastSavedAt = clock.now();
+      return enqueueSave(draft);
+    };
+
+    try {
+      for await (const chunk of agent.writeReport(reportBriefOf(run))) {
+        draft = { ...draft, report: draft.report + chunk };
+        const wait = lastSavedAt + REPORT_SAVE_INTERVAL_MS - clock.now();
+        if (wait <= 0) {
+          await saveDraft();
+        } else if (!laterSaveScheduled) {
+          laterSaveScheduled = true;
+          void clock.sleep(wait).then(() => {
+            laterSaveScheduled = false;
+            // Skipped if a save has happened since, or writing has ended.
+            if (finished || clock.now() - lastSavedAt < REPORT_SAVE_INTERVAL_MS) return;
+            saveDraft().catch((error: unknown) => console.error('Could not save the Report', error));
+          });
+        }
       }
+    } finally {
+      finished = true;
     }
     const done = transitionOrThrow(draft, { type: 'reportComplete', report: draft.report });
-    await store.saveRun(done);
+    await enqueueSave(done);
     return done;
   }
 

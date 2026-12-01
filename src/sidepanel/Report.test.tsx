@@ -64,15 +64,14 @@ describe('Report', () => {
   it('renders headings starting at h2 with no skipped levels', async () => {
     const { report } = await showRun(doneRun());
 
-    const headings = within(report)
-      .getAllByRole('heading')
-      .map((heading) => `${heading.tagName} ${heading.textContent}`);
-    expect(headings).toEqual([
-      'H2 Report',
-      'H2 Wyniki',
-      'H3 Szczegóły',
-      'H3 Wpływ na środowisko',
-    ]);
+    const levels = (level: number) =>
+      within(report)
+        .queryAllByRole('heading', { level })
+        .map((heading) => heading.textContent);
+    expect(levels(1)).toEqual([]);
+    expect(levels(2)).toEqual(['Report', 'Wyniki']);
+    expect(levels(3)).toEqual(['Szczegóły', 'Wpływ na środowisko']);
+    expect(levels(4)).toEqual([]);
   });
 
   it("declares the Report's language from finish", async () => {
@@ -127,6 +126,10 @@ describe('Report', () => {
     const preview = screen.getByRole('tooltip');
     expect(preview.textContent).toContain('Tidal power - Encyclopedia');
     expect(preview.textContent).toContain('encyclopedia.example.org');
+    expect(citation.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(citation.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'encyclopedia.example.org',
+    );
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('tooltip')).toBeNull();

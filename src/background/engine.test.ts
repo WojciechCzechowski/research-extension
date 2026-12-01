@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Agent, Store } from './interfaces';
 import { REPORT_EXCERPT_CHARS } from '../shared/limits';
 import { RUN_INDEX_KEY, type Run } from '../shared/run';
 import { createMemoryStorageArea } from '../test/memoryStorageArea';
-import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
+import { fakeWeb, inMemoryStore, manualClock, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
 import { createRunEngine } from './engine';
 
 const QUESTION = 'How much energy do tidal power plants produce?';
@@ -252,14 +252,14 @@ describe('Run engine', () => {
   });
 
   it('saves the Report while it streams, about every 150 ms, and the whole Report at the end', async () => {
-    const clock = testClock(0);
+    const { clock, advance } = manualClock();
     const chunks = Array.from({ length: 10 }, (_, i) => `part ${i}. `);
     const { agent: scripted } = scriptedAgent([{ name: 'finish', language: 'en', notes: '' }], []);
     const agent: Agent = {
       decide: (run) => scripted.decide(run),
       async *writeReport() {
         for (const chunk of chunks) {
-          await clock.sleep(50);
+          advance(50);
           yield chunk;
         }
       },
@@ -286,5 +286,37 @@ describe('Run engine', () => {
       expect(chunks.join('').startsWith(draft.run.status === 'writing' ? draft.run.report : '')).toBe(true);
     }
     expect(run).toMatchObject({ status: 'done', report: chunks.join('') });
+  });
+
+  it('saves text that arrives just after a save even if the stream then stalls', async () => {
+    const { clock, advance } = manualClock();
+    let stalled!: () => void;
+    const stall = new Promise<void>((resolve) => (stalled = resolve));
+    const { agent: scripted } = scriptedAgent([{ name: 'finish', language: 'en', notes: '' }], []);
+    const agent: Agent = {
+      decide: (run) => scripted.decide(run),
+      async *writeReport() {
+        yield 'First. ';
+        advance(10);
+        yield 'Second. ';
+        // The stream stalls here until the test has looked at what was saved.
+        await stall;
+        yield 'Third.';
+      },
+    };
+    const store = inMemoryStore();
+    const engine = createRunEngine({ agent, web: fakeWeb({}, {}), store, clock, network: onlineNetwork });
+
+    const finished = engine.startRun(QUESTION);
+    await vi.waitFor(async () => {
+      expect(await store.getActiveRun()).toMatchObject({ status: 'writing', report: 'First. ' });
+    });
+    advance(150);
+    await vi.waitFor(async () => {
+      expect(await store.getActiveRun()).toMatchObject({ status: 'writing', report: 'First. Second. ' });
+    });
+    stalled();
+
+    expect(await store.getRun(await finished)).toMatchObject({ status: 'done', report: 'First. Second. Third.' });
   });
 });
