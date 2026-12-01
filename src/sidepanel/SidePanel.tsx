@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { sendCommand } from '../shared/commands';
 import {
+  isActive,
   isRun,
   isRunIndex,
   pageOf,
@@ -16,7 +17,7 @@ import { useStoredValue } from '../shared/useStoredValue';
 export function SidePanel() {
   const latestRunId = useStoredValue(RUN_INDEX_KEY, isRunIndex)?.at(-1);
   const run = useStoredValue(latestRunId === undefined ? undefined : runKey(latestRunId), isRun);
-  const runIsActive = run?.status === 'running' || run?.status === 'writing';
+  const runIsActive = run !== undefined && isActive(run);
 
   return (
     <main>
@@ -56,6 +57,10 @@ const statusText: Record<Run['status'], string> = {
   running: 'Researching…',
   writing: 'Writing report…',
   done: 'Done',
+  cancelled: 'Cancelled',
+  failed: 'Failed',
+  interrupted: 'Interrupted',
+  paused: 'Paused: waiting for the network…',
 };
 
 function RunView({ run }: { run: Run }) {

@@ -1,4 +1,4 @@
-import { isRunIndex, RUN_INDEX_KEY, runKey, runSchema, type Run } from '../shared/run';
+import { isActive, isRunIndex, RUN_INDEX_KEY, runKey, runSchema, type Run } from '../shared/run';
 import type { Store } from './interfaces';
 
 // The subset of chrome.storage.StorageArea the Store uses, so tests can pass
@@ -10,11 +10,22 @@ export type StorageArea = {
 
 // One key per Run plus an index of Run ids (ADR 0007).
 export function createStorageStore(area: StorageArea): Store {
+  async function getRun(id: string) {
+    const stored = (await area.get(runKey(id)))[runKey(id)];
+    const parsed = runSchema.safeParse(stored);
+    return parsed.success ? parsed.data : undefined;
+  }
+
   return {
-    async getRun(id) {
-      const stored = (await area.get(runKey(id)))[runKey(id)];
-      const parsed = runSchema.safeParse(stored);
-      return parsed.success ? parsed.data : undefined;
+    getRun,
+
+    async getActiveRun() {
+      const stored = (await area.get(RUN_INDEX_KEY))[RUN_INDEX_KEY];
+      for (const id of (isRunIndex(stored) ? stored : []).toReversed()) {
+        const run = await getRun(id);
+        if (run && isActive(run)) return run;
+      }
+      return undefined;
     },
 
     async addRun(run: Run) {

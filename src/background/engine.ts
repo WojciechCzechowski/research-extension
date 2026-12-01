@@ -57,7 +57,10 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
       run = { ...run, steps: [...run.steps.slice(0, -1), done] };
 
       if (action.name === 'finish')
-        run = transitionOrThrow(run, { type: 'finish', language: action.language });
+        run = transitionOrThrow(run, {
+          type: 'finish',
+          language: action.language,
+        });
       await store.saveRun(run);
     }
     return run;
@@ -71,11 +74,19 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
     return run;
   }
 
-  return {
-    // Starts a Run and carries it through to its Report. Resolves with the
-    // Run's id once the Run has finished.
-    async startRun(question: string): Promise<string> {
-      let run: Run = {
+  // Set while a Run is being started, so two starts in the same moment cannot
+  // both pass the check before either has saved its Run.
+  let starting = false;
+
+  async function addNewRun(question: string): Promise<Run> {
+    const alreadyActive = new Error(
+      'A Run is already active; only one Run can be active at a time',
+    );
+    if (starting) throw alreadyActive;
+    starting = true;
+    try {
+      if (await store.getActiveRun()) throw alreadyActive;
+      const run: Run = {
         schemaVersion: RUN_SCHEMA_VERSION,
         id: crypto.randomUUID(),
         question,
@@ -84,7 +95,17 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
         steps: [],
       };
       await store.addRun(run);
+      return run;
+    } finally {
+      starting = false;
+    }
+  }
 
+  return {
+    // Starts a Run and carries it through to its Report. Resolves with the
+    // Run's id once the Run has finished. Rejects if another Run is active.
+    async startRun(question: string): Promise<string> {
+      let run = await addNewRun(question);
       run = await research(run);
       await writeReport(run);
       return run.id;

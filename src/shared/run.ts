@@ -48,7 +48,21 @@ const runBase = {
   steps: z.array(stepSchema),
 };
 
-// The lifecycle states (ADR 0008). Ticket 03 adds the rest.
+// Which phase a Run was in when it stopped, so that resuming returns to it
+// (ADR 0008). A Run stopped while writing keeps the Report's language.
+const stoppedInSchema = z.discriminatedUnion('phase', [
+  z.object({ phase: z.literal('running') }),
+  z.object({ phase: z.literal('writing'), language: z.string() }),
+]);
+export type StoppedIn = z.infer<typeof stoppedInSchema>;
+
+export const runErrorSchema = z.object({
+  code: z.string(),
+  retryable: z.boolean(),
+});
+export type RunError = z.infer<typeof runErrorSchema>;
+
+// The lifecycle states (ADR 0008).
 export const runSchema = z.discriminatedUnion('status', [
   z.object({ ...runBase, status: z.literal('running') }),
   z.object({ ...runBase, status: z.literal('writing'), language: z.string() }),
@@ -58,9 +72,32 @@ export const runSchema = z.discriminatedUnion('status', [
     language: z.string(),
     report: z.string(),
   }),
+  z.object({ ...runBase, status: z.literal('cancelled') }),
+  z.object({
+    ...runBase,
+    status: z.literal('failed'),
+    stoppedIn: stoppedInSchema,
+    error: runErrorSchema,
+  }),
+  z.object({
+    ...runBase,
+    status: z.literal('interrupted'),
+    stoppedIn: stoppedInSchema,
+  }),
+  z.object({
+    ...runBase,
+    status: z.literal('paused'),
+    stoppedIn: stoppedInSchema,
+  }),
 ]);
 export type Run = z.infer<typeof runSchema>;
 export type RunStatus = Run['status'];
+
+// A Run that is still working, or will carry on by itself (`paused`). Only one
+// Run can be active at a time (ADR 0008).
+export function isActive(run: Run): boolean {
+  return run.status === 'running' || run.status === 'writing' || run.status === 'paused';
+}
 
 // The page a Step read, once it has been read.
 export function pageOf(step: Step): Page | undefined {
