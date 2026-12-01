@@ -1,0 +1,5 @@
+# One active Run at a time; limits end research instead of failing it
+
+Only one **Run** can be active at a time, so there is no queue: parallel **Runs** would multiply model cost, rate-limit errors and UI complexity without adding anything a user needs. Reaching a step, page or time limit is not an error: the **Run** moves to writing and produces the best **Report** it can from its **Notes**, which says that it stopped at a limit. The user can also choose "Write report now" at any point, which is separate from cancelling (that produces no **Report**). Resuming an `interrupted` or retryable `failed` **Run** returns it to the phase it stopped in, so research is never repeated just to rewrite a **Report**. The lifecycle is a single pure `transition(run, event)` function, not a state-machine library, so that the whole machine can be read in one place.
+
+A `paused` state was added later (ADR 0012): a **Run** that loses its network connection waits in `paused` and continues on its own when the browser is back online, unlike `interrupted` and `failed`, which need the user to resume them.

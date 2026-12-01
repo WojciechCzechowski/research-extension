@@ -1,0 +1,15 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Local and machine-specific files
+.DS_Store
+*.local
+.env
+.env.*
+
+# Agent tooling: copies of third-party skills are not committed.
+# skills-lock.json (committed) pins exactly which skills were used.
+.agents/
+.claude/
