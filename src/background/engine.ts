@@ -257,7 +257,15 @@ export function createRunEngine({
         status: 'running',
         steps: [],
       };
-      await store.addRun(run);
+      // Set before the Run is saved, so a Cancel or "Write report now" that
+      // arrives meanwhile reaches this Run's loop rather than the stored copy.
+      inFlight = newInFlight();
+      try {
+        await store.addRun(run);
+      } catch (error) {
+        inFlight = undefined;
+        throw error;
+      }
       return run;
     } finally {
       starting = false;
@@ -269,8 +277,8 @@ export function createRunEngine({
     // Run's id once the Run has finished. Rejects if another Run is active.
     async startRun(question: string): Promise<string> {
       let run = await addNewRun(question);
-      const control = newInFlight();
-      inFlight = control;
+      const control = inFlight;
+      if (!control) throw new Error('The Run has no control');
       try {
         run = await research(run, control);
         if (run.status === 'writing') await writeReport(run, control);

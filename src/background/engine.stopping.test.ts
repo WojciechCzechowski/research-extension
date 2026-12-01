@@ -4,7 +4,7 @@ import { DEFAULT_LIMITS, FALLBACK_REPORT_LANGUAGE, type Limits } from '../shared
 import type { Run } from '../shared/run';
 import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
 import { createRunEngine } from './engine';
-import type { Agent, Clock, ReportBrief } from './interfaces';
+import type { Agent, Clock, ReportBrief, Store } from './interfaces';
 
 const QUESTION = 'How much energy do tidal power plants produce?';
 const RESULT = {
@@ -160,6 +160,36 @@ describe('Cancel', () => {
     await first;
 
     await expect(engine.startRun('Another question')).resolves.toEqual(expect.any(String));
+  });
+
+  it('cancels a Run that is cancelled while it is still being saved', async () => {
+    const hanging = hangingAgent({ actions: [search()] });
+    const inner = inMemoryStore();
+    let adding = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const store: Store = {
+      ...inner,
+      async addRun(run) {
+        adding = true;
+        await gate;
+        return inner.addRun(run);
+      },
+    };
+    const engine = createRunEngine({
+      agent: hanging.agent,
+      web: fakeWeb({}, {}),
+      store,
+      clock: testClock(),
+      network: onlineNetwork,
+    });
+
+    const finished = engine.startRun(QUESTION);
+    await until(() => adding);
+    await engine.cancel();
+    release();
+
+    expect((await inner.getRun(await finished))?.status).toBe('cancelled');
   });
 
   it('does nothing when no Run is active', async () => {
