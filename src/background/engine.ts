@@ -15,6 +15,7 @@ import {
 } from '../shared/run';
 import { isDiscoveredUrl } from './discoveredUrls';
 import {
+  InvalidAgentReply,
   WebFailure,
   type Agent,
   type Clock,
@@ -117,6 +118,25 @@ export function createRunEngine({
     return next.run;
   }
 
+  // An invalid reply is asked for again once, as a fresh request (ADR 0010).
+  // The second one in a row ends the Run.
+  async function decideOrFail(run: Run): Promise<Action | Run> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await agent.decide(run);
+      } catch (error) {
+        if (!(error instanceof InvalidAgentReply)) throw error;
+        if (attempt < 2) continue;
+        const failed = transitionOrThrow(run, {
+          type: 'fail',
+          error: { code: 'invalid_agent_reply', retryable: false },
+        });
+        await store.saveRun(failed);
+        return failed;
+      }
+    }
+  }
+
   function limitReached(run: Run): LimitKind | undefined {
     if (run.steps.length >= limits.maxSteps) return 'steps';
     const pages = run.steps.filter((step) => step.action.name === 'open_page').length;
@@ -143,8 +163,9 @@ export function createRunEngine({
         break;
       }
       // A decision that is still being made gives way to Cancel or "Write report now".
-      const decided = await Promise.race([agent.decide(run), control.stopped]);
+      const decided = await Promise.race([decideOrFail(run), control.stopped]);
       if (typeof decided === 'string') return finishEarly(run, decided);
+      if ('status' in decided) return decided; // the Run failed
       const action = decided;
 
       // Saved as pending before it runs, so a restart can run it again (ADR 0006).

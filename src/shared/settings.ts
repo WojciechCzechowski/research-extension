@@ -30,9 +30,6 @@ export const MOCK_SCENARIO_NAMES: Record<MockScenario, string> = {
   rateLimited: 'Rate limited',
 };
 
-// Scenarios that can't be chosen yet: their failure paths arrive in tickets 08
-// and 10. The only list of them; Mock mode plays the Happy path for these.
-export const UNAVAILABLE_MOCK_SCENARIOS: ReadonlySet<MockScenario> = new Set([
-  'invalidReply',
-  'rateLimited',
-]);
+// Scenarios that can't be chosen yet: their failure path arrives in ticket 10.
+// The only list of them; Mock mode plays the Happy path for these.
+export const UNAVAILABLE_MOCK_SCENARIOS: ReadonlySet<MockScenario> = new Set(['rateLimited']);

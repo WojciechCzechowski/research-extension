@@ -380,13 +380,13 @@ describe('SidePanel', () => {
       expect(options.map((option) => option.textContent)).toEqual([
         'Happy path',
         'Prompt injection',
-        'Invalid reply (coming soon)',
+        'Invalid reply',
         'Rate limited (coming soon)',
       ]);
       expect(options.map((option) => (option as HTMLOptionElement).disabled)).toEqual([
         false,
         false,
-        true,
+        false,
         true,
       ]);
       await waitFor(() =>

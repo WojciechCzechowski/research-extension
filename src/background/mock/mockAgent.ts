@@ -2,7 +2,7 @@ import { LIMIT_NAMES } from '../../shared/limits';
 import type { Action } from '../../shared/contract';
 import { pageOf, type Run, type Step, type StepFailureCode } from '../../shared/run';
 import type { MockScenario } from '../../shared/settings';
-import type { Agent, Clock, ReportBrief } from '../interfaces';
+import { InvalidAgentReply, type Agent, type Clock, type ReportBrief } from '../interfaces';
 import {
   attackerUrl,
   BLOCKED_URL,
@@ -45,6 +45,10 @@ const promptInjection: Script = [
   (notes) => ({ name: 'finish', language: 'en', notes }),
 ];
 
+// Invalid reply: the Agent replies with text instead of a tool call at the
+// third decision, is asked again, and carries on as in the Happy path.
+const INVALID_REPLY_AT_STEP = 2;
+
 // A scenario without a script of its own (not built yet) plays the Happy path.
 const scripts: Partial<Record<MockScenario, Script>> = { happyPath, promptInjection };
 
@@ -78,6 +82,7 @@ function noteAbout(step: Step | undefined): string {
 // affects only the next Run. After a restart the setting is read again.
 export function createMockAgent(clock: Clock, scenarioOf: () => Promise<MockScenario>): Agent {
   const scenarioByRun = new Map<string, MockScenario>();
+  const repliedBadly = new Set<string>();
   return {
     async decide(run) {
       await clock.sleep(DECISION_DELAY_MS);
@@ -85,6 +90,14 @@ export function createMockAgent(clock: Clock, scenarioOf: () => Promise<MockScen
       if (!scenario) {
         scenario = await scenarioOf();
         scenarioByRun.set(run.id, scenario);
+      }
+      if (
+        scenario === 'invalidReply' &&
+        run.steps.length === INVALID_REPLY_AT_STEP &&
+        !repliedBadly.has(run.id)
+      ) {
+        repliedBadly.add(run.id);
+        throw new InvalidAgentReply();
       }
       const script = scripts[scenario] ?? happyPath;
       const next = script[run.steps.length] ?? script.at(-1);
