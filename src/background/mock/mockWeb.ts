@@ -1,5 +1,4 @@
-import type { Clock, Web } from '../interfaces';
-import { WebFailure } from '../interfaces';
+import { WebFailure, type Clock, type Web } from '../interfaces';
 import { fixtureFailures, fixturePages, fixtureSearches } from './fixtures';
 
 const SEARCH_DELAY_MS = 600;

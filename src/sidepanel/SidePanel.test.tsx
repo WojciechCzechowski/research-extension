@@ -160,7 +160,7 @@ describe('SidePanel', () => {
       failure: { code: 'page_blocked' },
     };
 
-    it("shows each finished Step's Note, which is the Agent's takeaway from its result", async () => {
+    it("shows each finished Step's Note, which is what the Agent chose to keep from its result", async () => {
       const { storage } = installFakeChrome();
       await storeRun(
         storage,

@@ -193,7 +193,7 @@ describe('Run engine', () => {
     expect(seenRuns[2]?.steps[1]).toMatchObject({ status: 'failed', failure: { code: 'page_blocked' } });
   });
 
-  it('fails the Run on an error that is not a Step failure', async () => {
+  it('does not treat an error that is not a Step failure as one', async () => {
     const { agent } = scriptedAgent(
       [{ name: 'open_page', url: 'https://example.org/unknown', notes: '' }],
       [],

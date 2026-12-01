@@ -80,7 +80,10 @@ function RunView({ run }: { run: Run }) {
         {run.steps.map((step, index) => (
           <li key={index}>
             <p>{stepLabel(step)}</p>
-            {step.status === 'failed' && <p>✕ {failureText[step.failure.code]}</p>}
+            {step.status === 'failed' && <p>
+                <span aria-hidden="true">✕ </span>
+                {failureText[step.failure.code]}
+              </p>}
             <StepNote note={run.steps[index + 1]?.action.notes} />
           </li>
         ))}
@@ -95,7 +98,7 @@ function RunView({ run }: { run: Run }) {
   );
 }
 
-// A Note is the Agent's takeaway from a Step's result, so it arrives with the
+// A Note is what the Agent chose to keep from a Step's result, so it arrives with the
 // next Action (ADR 0005) and is shown under the Step it is about.
 function StepNote({ note }: { note: string | undefined }) {
   if (!note) return null;
