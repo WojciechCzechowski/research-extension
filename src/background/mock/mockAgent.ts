@@ -1,5 +1,5 @@
 import type { Action } from '../../shared/contract';
-import type { Run } from '../../shared/run';
+import { pageOf, type Run } from '../../shared/run';
 import type { Agent, Clock } from '../interfaces';
 
 const DECISION_DELAY_MS = 700;
@@ -24,12 +24,12 @@ export function createMockAgent(clock: Clock): Agent {
       }
     }
 
-    const page =
-      lastStep.status === 'done' && lastStep.result.type === 'page' ? lastStep.result : undefined;
+    // The fixture page is short, so the Note keeps all of it.
+    const page = pageOf(lastStep);
     return {
       name: 'finish',
       language: 'en',
-      notes: page ? `Read "${page.title}".` : 'Nothing useful was found.',
+      notes: page ? `"${page.title}" says: ${page.text}` : 'Nothing useful was found.',
     };
   }
 
@@ -39,15 +39,10 @@ export function createMockAgent(clock: Clock): Agent {
       return nextAction(run);
     },
 
+    // Written from the Notes, as a real Agent's Report is (ADR 0005).
     async *writeReport(run) {
-      const pages = run.steps.flatMap((step) =>
-        step.status === 'done' && step.result.type === 'page' ? [step.result] : [],
-      );
-      const report =
-        `This is a Mock mode Report for: "${run.question}"\n\n` +
-        (pages.length > 0
-          ? pages.map((page) => `From "${page.title}": ${page.text}`).join('\n\n')
-          : 'No pages were read, so there is nothing to report.');
+      const notes = run.steps.map((step) => step.action.notes).filter((note) => note !== '');
+      const report = `This is a Mock mode Report for: "${run.question}"\n\n` + notes.join('\n\n');
 
       for (const sentence of report.split(/(?<=\. )/)) {
         await clock.sleep(REPORT_CHUNK_DELAY_MS);

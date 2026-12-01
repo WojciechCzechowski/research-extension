@@ -1,5 +1,4 @@
-import type { SearchResult } from '../../shared/run';
-import type { Page } from '../interfaces';
+import type { Page, SearchResult } from '../../shared/run';
 
 // The fake web that Mock mode browses. Bundled with the extension, so Mock
 // mode works offline. Ticket 04 grows this into the Happy path scenario.

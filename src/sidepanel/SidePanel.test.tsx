@@ -10,7 +10,7 @@ import { fakeWeb, onlineNetwork, scriptedAgent, testClock } from '../test/fakes'
 import { SidePanel } from './SidePanel';
 
 const QUESTION = 'How much energy do tidal power plants produce?';
-const URL = 'https://example.org/tidal-power';
+const PAGE_URL = 'https://example.org/tidal-power';
 
 function askQuestion(question: string) {
   fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
@@ -60,7 +60,7 @@ describe('SidePanel', () => {
         searchStep,
         {
           status: 'pending',
-          action: { name: 'open_page', url: URL, notes: '' },
+          action: { name: 'open_page', url: PAGE_URL, notes: '' },
           startedAt: 2,
         },
       ],
@@ -73,7 +73,7 @@ describe('SidePanel', () => {
       within(steps)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Searching: tidal power output', `Reading: ${URL}`]);
+    ).toEqual(['Searching: tidal power output', `Reading: ${PAGE_URL}`]);
     fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
       target: { value: 'Another question' },
     });
@@ -87,7 +87,7 @@ describe('SidePanel', () => {
         { name: 'search', query: 'tidal power output', notes: '' },
         {
           name: 'open_page',
-          url: URL,
+          url: PAGE_URL,
           notes: 'The encyclopedia entry looks relevant.',
         },
         {
@@ -102,10 +102,10 @@ describe('SidePanel', () => {
       agent,
       web: fakeWeb(
         {
-          'tidal power output': [{ title: 'Tidal power', url: URL, snippet: '' }],
+          'tidal power output': [{ title: 'Tidal power', url: PAGE_URL, snippet: '' }],
         },
         {
-          [URL]: {
+          [PAGE_URL]: {
             title: 'Tidal power - Encyclopedia',
             text: 'La Rance produces about 500 GWh a year.',
           },

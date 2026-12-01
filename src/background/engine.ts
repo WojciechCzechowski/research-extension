@@ -28,7 +28,7 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
     }
   }
 
-  function apply(run: Run, event: RunEvent): Run {
+  function transitionOrThrow(run: Run, event: RunEvent): Run {
     const next = transition(run, event);
     if (!next.accepted) throw new Error(next.reason);
     return next.run;
@@ -56,7 +56,8 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
       };
       run = { ...run, steps: [...run.steps.slice(0, -1), done] };
 
-      if (action.name === 'finish') run = apply(run, { type: 'finish', language: action.language });
+      if (action.name === 'finish')
+        run = transitionOrThrow(run, { type: 'finish', language: action.language });
       await store.saveRun(run);
     }
     return run;
@@ -65,7 +66,7 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
   async function writeReport(run: Run): Promise<Run> {
     let report = '';
     for await (const chunk of agent.writeReport(run)) report += chunk;
-    run = apply(run, { type: 'reportComplete', report });
+    run = transitionOrThrow(run, { type: 'reportComplete', report });
     await store.saveRun(run);
     return run;
   }

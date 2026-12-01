@@ -6,7 +6,7 @@ import { createMockAgent } from './mockAgent';
 import { createMockWeb } from './mockWeb';
 
 describe('Mock mode', () => {
-  it('searches once, reads one fixture page, and writes a Report from it', async () => {
+  it('searches once, reads one fixture page, and writes a Report from its Notes', async () => {
     const clock = testClock();
     const store = inMemoryStore();
     const engine = createRunEngine({

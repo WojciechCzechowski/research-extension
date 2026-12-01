@@ -1,7 +1,7 @@
-import type { Agent, Clock, Network, Page, Store, Web } from '../background/interfaces';
+import type { Agent, Clock, Network, Store, Web } from '../background/interfaces';
 import { createStorageStore, type StorageArea } from '../background/store';
 import type { Action } from '../shared/contract';
-import type { Run, SearchResult } from '../shared/run';
+import type { Page, Run, SearchResult } from '../shared/run';
 import { createMemoryStorageArea } from './memoryStorageArea';
 
 // Fakes for the Run engine's interfaces (SPEC.md, "Seam 1").
@@ -41,19 +41,16 @@ export function fakeWeb(
   };
 }
 
-// Time only moves when told to; `sleep` moves it forward and resolves at once.
-export function testClock(start = 1_000) {
+// Time only moves when someone sleeps: `sleep` moves it forward and resolves
+// at once, so delays cost nothing in tests and timestamps stay deterministic.
+export function testClock(start = 1_000): Clock {
   let now = start;
-  const clock: Clock & { advance(ms: number): void } = {
+  return {
     now: () => now,
-    advance(ms) {
-      now += ms;
-    },
     async sleep(ms) {
       now += ms;
     },
   };
-  return clock;
 }
 
 export const onlineNetwork: Network = { isOnline: () => true };

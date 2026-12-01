@@ -1,6 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { sendCommand } from '../shared/commands';
-import { isRun, isRunIndex, RUN_INDEX_KEY, runKey, type Run, type Step } from '../shared/run';
+import {
+  isRun,
+  isRunIndex,
+  pageOf,
+  RUN_INDEX_KEY,
+  runKey,
+  type Run,
+  type Step,
+} from '../shared/run';
 import { useStoredValue } from '../shared/useStoredValue';
 
 // The side panel is a view of storage (ADR 0007): it sends one-way commands
@@ -76,9 +84,7 @@ function stepLabel(step: Step): string {
       return `Searching: ${step.action.query}`;
     case 'open_page': {
       // The page's title is only known once it has been read.
-      const title =
-        step.status === 'done' && step.result.type === 'page' ? step.result.title : undefined;
-      return `Reading: ${title ?? step.action.url}`;
+      return `Reading: ${pageOf(step)?.title ?? step.action.url}`;
     }
     case 'finish':
       return 'Finished researching';

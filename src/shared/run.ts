@@ -13,9 +13,12 @@ export const searchResultSchema = z.object({
 });
 export type SearchResult = z.infer<typeof searchResultSchema>;
 
+export const pageSchema = z.object({ title: z.string(), text: z.string() });
+export type Page = z.infer<typeof pageSchema>;
+
 const stepResultSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('search'), results: z.array(searchResultSchema) }),
-  z.object({ type: z.literal('page'), title: z.string(), text: z.string() }),
+  pageSchema.extend({ type: z.literal('page') }),
   z.object({ type: z.literal('finish') }),
 ]);
 export type StepResult = z.infer<typeof stepResultSchema>;
@@ -58,6 +61,11 @@ export const runSchema = z.discriminatedUnion('status', [
 ]);
 export type Run = z.infer<typeof runSchema>;
 export type RunStatus = Run['status'];
+
+// The page a Step read, once it has been read.
+export function pageOf(step: Step): Page | undefined {
+  return step.status === 'done' && step.result.type === 'page' ? step.result : undefined;
+}
 
 export function isRun(value: unknown): value is Run {
   return runSchema.safeParse(value).success;

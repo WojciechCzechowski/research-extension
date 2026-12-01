@@ -1,5 +1,5 @@
 import type { Action } from '../shared/contract';
-import type { Run, SearchResult } from '../shared/run';
+import type { Page, Run, SearchResult } from '../shared/run';
 
 // The five interfaces the Run engine depends on. Mock mode and tests supply
 // fakes for all of them; own-key mode supplies real ones (SPEC.md, "Modules").
@@ -9,8 +9,6 @@ export interface Agent {
   decide(run: Run): Promise<Action>;
   writeReport(run: Run): AsyncIterable<string>;
 }
-
-export type Page = { title: string; text: string };
 
 export interface Web {
   search(query: string): Promise<SearchResult[]>;
