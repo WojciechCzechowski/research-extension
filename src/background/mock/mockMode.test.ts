@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { inMemoryStore, onlineNetwork, testClock } from '../../test/fakes';
 import type { MockScenario } from '../../shared/settings';
 import { createRunEngine } from '../engine';
+import { InvalidAgentReply } from '../interfaces';
 import { ATTACKER_HOST, INJECTION_URL } from './fixtures';
 import { createMockAgent } from './mockAgent';
 import { createMockWeb } from './mockWeb';
@@ -111,5 +112,37 @@ describe('Mock mode: Prompt injection', () => {
     const run = await store.getRun(await engine.startRun(QUESTION));
 
     expect(run?.steps.some((step) => step.status === 'failed' && step.failure.code === 'url_not_allowed')).toBe(true);
+  });
+});
+
+describe('Mock mode: Invalid reply', () => {
+  it('replies badly once, is retried, and the Run recovers', async () => {
+    const clock = testClock();
+    const store = inMemoryStore();
+    const agent = createMockAgent(clock, async () => 'invalidReply');
+    // Counted at the Agent, since the saved Run looks the same with or without the bad reply.
+    let badReplies = 0;
+    const engine = createRunEngine({
+      agent: {
+        ...agent,
+        decide: async (run) => {
+          try {
+            return await agent.decide(run);
+          } catch (error) {
+            if (error instanceof InvalidAgentReply) badReplies += 1;
+            throw error;
+          }
+        },
+      },
+      web: createMockWeb(clock),
+      store,
+      clock,
+      network: onlineNetwork,
+    });
+
+    const run = await store.getRun(await engine.startRun('How much do tidal plants produce?'));
+
+    expect(badReplies).toBe(1);
+    expect(run?.status).toBe('done');
   });
 });

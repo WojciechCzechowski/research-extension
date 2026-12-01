@@ -15,6 +15,7 @@ import {
 } from '../shared/run';
 import { isDiscoveredUrl } from './discoveredUrls';
 import {
+  InvalidAgentReply,
   WebFailure,
   type Agent,
   type Clock,
@@ -24,6 +25,9 @@ import {
 } from './interfaces';
 import { type RunEvent, transition } from './lifecycle';
 import { reportBriefOf } from './reportBrief';
+
+// One decision is asked for again once after an invalid reply (SPEC.md, "Agent").
+const MAX_DECISION_ATTEMPTS = 2;
 
 type PendingStep = Extract<Step, { status: 'pending' }>;
 
@@ -117,6 +121,22 @@ export function createRunEngine({
     return next.run;
   }
 
+  // An invalid reply is asked for again once, as a fresh request (ADR 0010),
+  // unless the user has stopped the Run meanwhile. Gives `undefined` when the
+  // second reply in a row is invalid. It only decides: the caller records the
+  // outcome, so a decision that outlives a Cancel can never write to the Run.
+  async function decideWithRetry(run: Run, control: InFlight): Promise<Action | undefined> {
+    for (let attempt = 1; attempt <= MAX_DECISION_ATTEMPTS; attempt++) {
+      try {
+        return await agent.decide(run);
+      } catch (error) {
+        if (!(error instanceof InvalidAgentReply)) throw error;
+        if (control.requested) break;
+      }
+    }
+    return undefined;
+  }
+
   function limitReached(run: Run): LimitKind | undefined {
     if (run.steps.length >= limits.maxSteps) return 'steps';
     const pages = run.steps.filter((step) => step.action.name === 'open_page').length;
@@ -143,8 +163,16 @@ export function createRunEngine({
         break;
       }
       // A decision that is still being made gives way to Cancel or "Write report now".
-      const decided = await Promise.race([agent.decide(run), control.stopped]);
+      const decided = await Promise.race([decideWithRetry(run, control), control.stopped]);
       if (typeof decided === 'string') return finishEarly(run, decided);
+      if (!decided) {
+        run = transitionOrThrow(run, {
+          type: 'fail',
+          error: { code: 'invalid_agent_reply', retryable: false },
+        });
+        await store.saveRun(run);
+        return run;
+      }
       const action = decided;
 
       // Saved as pending before it runs, so a restart can run it again (ADR 0006).
