@@ -56,7 +56,7 @@ const stoppedInSchema = z.discriminatedUnion('phase', [
 ]);
 export type StoppedIn = z.infer<typeof stoppedInSchema>;
 
-export const runErrorSchema = z.object({
+const runErrorSchema = z.object({
   code: z.string(),
   retryable: z.boolean(),
 });

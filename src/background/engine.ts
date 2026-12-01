@@ -74,7 +74,8 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
     return run;
   }
 
-  // Set while a Run is being started, so two starts in the same moment cannot
+  // Resuming an `interrupted` or retryable `failed` Run must also check for an
+  // active Run (ticket 09). Set while a Run is being started, so two starts in the same moment cannot
   // both pass the check before either has saved its Run.
   let starting = false;
 

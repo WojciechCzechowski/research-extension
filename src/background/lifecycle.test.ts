@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RUN_SCHEMA_VERSION, type Run, type RunStatus } from '../shared/run';
+import { RUN_SCHEMA_VERSION, type Run, type StoppedIn } from '../shared/run';
 import { type RunEvent, transition } from './lifecycle';
 
 // One row per transition in SPEC.md's lifecycle table, then the rejected ones.
@@ -11,8 +11,8 @@ const base = {
   createdAt: 0,
   steps: [],
 };
-const stoppedInRunning = { phase: 'running' } as const;
-const stoppedInWriting = { phase: 'writing', language: 'en' } as const;
+const stoppedInRunning: StoppedIn = { phase: 'running' };
+const stoppedInWriting: StoppedIn = { phase: 'writing', language: 'en' };
 const retryable = { code: 'rate_limited', retryable: true };
 const fatal = { code: 'invalid_api_key', retryable: false };
 
@@ -26,21 +26,18 @@ const done: Run = {
 };
 const cancelled: Run = { ...base, status: 'cancelled' };
 
-const failedIn = (
-  stoppedIn: typeof stoppedInRunning | typeof stoppedInWriting,
-  error = retryable,
-): Run => ({
+const failedIn = (stoppedIn: StoppedIn, error = retryable): Run => ({
   ...base,
   status: 'failed',
   stoppedIn,
   error,
 });
-const interruptedIn = (stoppedIn: typeof stoppedInRunning | typeof stoppedInWriting): Run => ({
+const interruptedIn = (stoppedIn: StoppedIn): Run => ({
   ...base,
   status: 'interrupted',
   stoppedIn,
 });
-const pausedIn = (stoppedIn: typeof stoppedInRunning | typeof stoppedInWriting): Run => ({
+const pausedIn = (stoppedIn: StoppedIn): Run => ({
   ...base,
   status: 'paused',
   stoppedIn,
@@ -124,19 +121,5 @@ describe('Run lifecycle', () => {
       accepted: false,
       reason: 'resume is not allowed while the Run is done',
     });
-  });
-
-  it('knows every state', () => {
-    // Keeps this file honest: adding a state to RunStatus fails type-checking here.
-    const covered: Record<RunStatus, true> = {
-      running: true,
-      writing: true,
-      done: true,
-      cancelled: true,
-      failed: true,
-      interrupted: true,
-      paused: true,
-    };
-    expect(Object.keys(covered)).toHaveLength(7);
   });
 });

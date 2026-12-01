@@ -42,67 +42,34 @@ export function transition(run: Run, event: RunEvent): Transition {
 
   switch (run.status) {
     case 'running':
-      switch (event.type) {
-        case 'finish':
-          return accept({
-            ...shared(run),
-            status: 'writing',
-            language: event.language,
-          });
-        case 'cancel':
-          return accept({ ...shared(run), status: 'cancelled' });
-        case 'fail':
-          return accept({
-            ...shared(run),
-            status: 'failed',
-            stoppedIn: stoppedIn(run),
-            error: event.error,
-          });
-        case 'interrupt':
-          return accept({
-            ...shared(run),
-            status: 'interrupted',
-            stoppedIn: stoppedIn(run),
-          });
-        case 'goOffline':
-          return accept({
-            ...shared(run),
-            status: 'paused',
-            stoppedIn: stoppedIn(run),
-          });
-        default:
-          return reject();
-      }
     case 'writing':
       switch (event.type) {
+        case 'finish':
+          return run.status === 'running'
+            ? accept({ ...commonFields(run), status: 'writing', language: event.language })
+            : reject();
         case 'reportComplete':
-          return accept({
-            ...shared(run),
-            status: 'done',
-            language: run.language,
-            report: event.report,
-          });
+          return run.status === 'writing'
+            ? accept({
+                ...commonFields(run),
+                status: 'done',
+                language: run.language,
+                report: event.report,
+              })
+            : reject();
         case 'cancel':
-          return accept({ ...shared(run), status: 'cancelled' });
+          return accept({ ...commonFields(run), status: 'cancelled' });
         case 'fail':
           return accept({
-            ...shared(run),
+            ...commonFields(run),
             status: 'failed',
-            stoppedIn: stoppedIn(run),
+            stoppedIn: phaseOf(run),
             error: event.error,
           });
         case 'interrupt':
-          return accept({
-            ...shared(run),
-            status: 'interrupted',
-            stoppedIn: stoppedIn(run),
-          });
+          return accept({ ...commonFields(run), status: 'interrupted', stoppedIn: phaseOf(run) });
         case 'goOffline':
-          return accept({
-            ...shared(run),
-            status: 'paused',
-            stoppedIn: stoppedIn(run),
-          });
+          return accept({ ...commonFields(run), status: 'paused', stoppedIn: phaseOf(run) });
         default:
           return reject();
       }
@@ -111,7 +78,7 @@ export function transition(run: Run, event: RunEvent): Transition {
         case 'backOnline':
           return accept(backInPhase(run));
         case 'cancel':
-          return accept({ ...shared(run), status: 'cancelled' });
+          return accept({ ...commonFields(run), status: 'cancelled' });
         default:
           return reject();
       }
@@ -128,12 +95,12 @@ export function transition(run: Run, event: RunEvent): Transition {
 }
 
 // The fields every state has; the rest belong to the state being left or entered.
-function shared(run: Run) {
+function commonFields(run: Run) {
   const { schemaVersion, id, question, createdAt, steps } = run;
   return { schemaVersion, id, question, createdAt, steps };
 }
 
-function stoppedIn(run: RunOf<'running' | 'writing'>): StoppedIn {
+function phaseOf(run: RunOf<'running' | 'writing'>): StoppedIn {
   return run.status === 'running'
     ? { phase: 'running' }
     : { phase: 'writing', language: run.language };
@@ -141,8 +108,8 @@ function stoppedIn(run: RunOf<'running' | 'writing'>): StoppedIn {
 
 function backInPhase(run: RunOf<'paused' | 'interrupted' | 'failed'>): Run {
   return run.stoppedIn.phase === 'running'
-    ? { ...shared(run), status: 'running' }
-    : { ...shared(run), status: 'writing', language: run.stoppedIn.language };
+    ? { ...commonFields(run), status: 'running' }
+    : { ...commonFields(run), status: 'writing', language: run.stoppedIn.language };
 }
 
 function assertNever(value: never): never {
