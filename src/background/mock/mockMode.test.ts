@@ -120,6 +120,7 @@ describe('Mock mode: Invalid reply', () => {
     const clock = testClock();
     const store = inMemoryStore();
     const agent = createMockAgent(clock, async () => 'invalidReply');
+    // Counted at the Agent, since the saved Run looks the same with or without the bad reply.
     let badReplies = 0;
     const engine = createRunEngine({
       agent: {

@@ -46,8 +46,9 @@ const promptInjection: Script = [
 ];
 
 // Invalid reply: the Agent replies with text instead of a tool call at the
-// third decision, is asked again, and carries on as in the Happy path.
-const INVALID_REPLY_AT_STEP = 2;
+// third decision (after two Steps), is asked again, and carries on as in the
+// Happy path.
+const INVALID_REPLY_AFTER_STEPS = 2;
 
 // A scenario without a script of its own (not built yet) plays the Happy path.
 const scripts: Partial<Record<MockScenario, Script>> = { happyPath, promptInjection };
@@ -93,7 +94,7 @@ export function createMockAgent(clock: Clock, scenarioOf: () => Promise<MockScen
       }
       if (
         scenario === 'invalidReply' &&
-        run.steps.length === INVALID_REPLY_AT_STEP &&
+        run.steps.length === INVALID_REPLY_AFTER_STEPS &&
         !repliedBadly.has(run.id)
       ) {
         repliedBadly.add(run.id);

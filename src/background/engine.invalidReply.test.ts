@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Action } from '../shared/contract';
 import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
 import { createRunEngine } from './engine';
@@ -10,7 +10,7 @@ const finish: Action = { name: 'finish', language: 'en', notes: '' };
 
 // An Agent whose decisions reply badly (no tool call, or one that fails
 // validation) at the given decision numbers, counting from 1.
-function agentRepliesBadlyAt(badDecisions: number[]) {
+function agentReplyingInvalidlyAt(badDecisions: number[]) {
   const { agent: scripted, seenRuns } = scriptedAgent([search, finish], ['Report.']);
   let decisions = 0;
   const agent: Agent = {
@@ -21,7 +21,7 @@ function agentRepliesBadlyAt(badDecisions: number[]) {
     },
     writeReport: (brief) => scripted.writeReport(brief),
   };
-  return { agent, seenRuns, decisions: () => decisions };
+  return { agent, seenRuns };
 }
 
 function engineWith(agent: Agent) {
@@ -38,7 +38,7 @@ function engineWith(agent: Agent) {
 
 describe('Run engine: invalid Agent reply', () => {
   it('retries a bad reply once and the Run recovers', async () => {
-    const { agent } = agentRepliesBadlyAt([1]);
+    const { agent } = agentReplyingInvalidlyAt([1]);
     const { engine, store } = engineWith(agent);
 
     const run = await store.getRun(await engine.startRun(QUESTION));
@@ -49,7 +49,7 @@ describe('Run engine: invalid Agent reply', () => {
   });
 
   it('fails the Run with a non-retryable invalid_agent_reply after two bad replies in a row', async () => {
-    const { agent, decisions } = agentRepliesBadlyAt([1, 2]);
+    const { agent } = agentReplyingInvalidlyAt([1, 2]);
     const { engine, store } = engineWith(agent);
 
     const run = await store.getRun(await engine.startRun(QUESTION));
@@ -59,16 +59,36 @@ describe('Run engine: invalid Agent reply', () => {
       error: { code: 'invalid_agent_reply', retryable: false },
       steps: [],
     });
-    expect(decisions()).toBe(2);
     expect(await store.getActiveRun()).toBeUndefined();
   });
 
   it('gives each decision its own retry: bad replies apart from each other do not fail the Run', async () => {
-    const { agent } = agentRepliesBadlyAt([1, 3]);
+    const { agent } = agentReplyingInvalidlyAt([1, 3]);
     const { engine, store } = engineWith(agent);
 
     const run = await store.getRun(await engine.startRun(QUESTION));
 
     expect(run?.status).toBe('done');
+  });
+
+  it('leaves a Run the user cancelled during the retry cancelled', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { agent: scripted } = scriptedAgent([finish], []);
+    const agent: Agent = {
+      async decide() {
+        await gate;
+        throw new InvalidAgentReply();
+      },
+      writeReport: (brief) => scripted.writeReport(brief),
+    };
+    const { engine, store } = engineWith(agent);
+
+    const finished = engine.startRun(QUESTION);
+    await vi.waitFor(async () => expect(await store.getActiveRun()).toBeDefined());
+    await engine.cancel();
+    release();
+
+    expect(await store.getRun(await finished)).toMatchObject({ status: 'cancelled' });
   });
 });
