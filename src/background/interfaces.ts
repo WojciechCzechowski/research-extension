@@ -1,5 +1,6 @@
 import type { Action } from '../shared/contract';
 import type { Page, Run, SearchResult, StepFailureCode } from '../shared/run';
+import type { Source } from '../shared/sources';
 
 // The five interfaces the Run engine depends on. Mock mode and tests supply
 // fakes for all of them; own-key mode supplies real ones (SPEC.md, "Modules").
@@ -7,8 +8,19 @@ import type { Page, Run, SearchResult, StepFailureCode } from '../shared/run';
 // Decides the next Action and writes the Report. It never carries anything out.
 export interface Agent {
   decide(run: Run): Promise<Action>;
-  writeReport(run: Run): AsyncIterable<string>;
+  // Streams the Report as plain text with `[n]` Citation markers, where n is a
+  // Source's number. A separate call from `finish` (ADR 0004).
+  writeReport(brief: ReportBrief): AsyncIterable<string>;
 }
+
+// What the Report is written from: all Notes plus capped excerpts of the
+// Sources (ADR 0005), in the language `finish` chose.
+export type ReportBrief = {
+  question: string;
+  language: string;
+  notes: string[];
+  sources: Array<Omit<Source, 'text'> & { excerpt: string }>;
+};
 
 // What `Web` throws when one Step cannot be carried out. The engine records it
 // on the Step and the Run continues; any other error is not a Step failure.

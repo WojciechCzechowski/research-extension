@@ -1,4 +1,12 @@
-import { WebFailure, type Agent, type Clock, type Network, type Store, type Web } from '../background/interfaces';
+import {
+  WebFailure,
+  type Agent,
+  type Clock,
+  type Network,
+  type ReportBrief,
+  type Store,
+  type Web,
+} from '../background/interfaces';
 import { createStorageStore, type StorageArea } from '../background/store';
 import type { Action } from '../shared/contract';
 import type { Page, Run, SearchResult, StepFailureCode } from '../shared/run';
@@ -7,10 +15,12 @@ import { createMemoryStorageArea } from './memoryStorageArea';
 // Fakes for the Run engine's interfaces (SPEC.md, "Seam 1").
 
 // Plays back a fixed list of Actions, then writes the Report in the given chunks.
-// `seenRuns` records the Run the Agent was shown at each decision.
+// `seenRuns` records the Run the Agent was shown at each decision, and
+// `seenBriefs` what it was given to write the Report from.
 export function scriptedAgent(actions: Action[], reportChunks: string[]) {
   const remaining = [...actions];
   const seenRuns: Run[] = [];
+  const seenBriefs: ReportBrief[] = [];
   const agent: Agent = {
     async decide(run) {
       seenRuns.push(structuredClone(run));
@@ -18,11 +28,12 @@ export function scriptedAgent(actions: Action[], reportChunks: string[]) {
       if (!next) throw new Error('The scripted Agent has no Actions left');
       return next;
     },
-    async *writeReport() {
+    async *writeReport(brief) {
+      seenBriefs.push(structuredClone(brief));
       yield* reportChunks;
     },
   };
-  return { agent, seenRuns };
+  return { agent, seenRuns, seenBriefs };
 }
 
 export function fakeWeb(
@@ -52,6 +63,25 @@ export function testClock(start = 1_000): Clock {
       now += ms;
     },
   };
+}
+
+// Time only moves when the test calls `advance`; sleeps resolve once their time
+// has come. For code that waits alongside other work, such as a delayed save.
+export function manualClock(start = 0) {
+  let now = start;
+  const timers: Array<{ due: number; resolve: () => void }> = [];
+  const clock: Clock = {
+    now: () => now,
+    sleep: (ms) => new Promise<void>((resolve) => timers.push({ due: now + ms, resolve })),
+  };
+  const advance = (ms: number) => {
+    now += ms;
+    for (const timer of timers.filter(({ due }) => due <= now)) {
+      timers.splice(timers.indexOf(timer), 1);
+      timer.resolve();
+    }
+  };
+  return { clock, advance };
 }
 
 export const onlineNetwork: Network = { isOnline: () => true };

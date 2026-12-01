@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import type { Agent } from './interfaces';
-import { RUN_INDEX_KEY } from '../shared/run';
+import { describe, expect, it, vi } from 'vitest';
+import type { Agent, Store } from './interfaces';
+import { REPORT_EXCERPT_CHARS } from '../shared/limits';
+import { RUN_INDEX_KEY, type Run } from '../shared/run';
 import { createMemoryStorageArea } from '../test/memoryStorageArea';
-import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
+import { fakeWeb, inMemoryStore, manualClock, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
 import { createRunEngine } from './engine';
 
 const QUESTION = 'How much energy do tidal power plants produce?';
@@ -207,5 +208,115 @@ describe('Run engine', () => {
     });
 
     await expect(engine.startRun(QUESTION)).rejects.toThrow('No fake page');
+  });
+
+  it('writes the Report from all Notes and the numbered Sources, with capped excerpts', async () => {
+    const second = { title: 'Long page', url: 'https://example.org/long' };
+    const longText = 'word '.repeat(REPORT_EXCERPT_CHARS);
+    const { agent, seenBriefs } = scriptedAgent(
+      [
+        { name: 'search', query: 'tidal power output', notes: '' },
+        { name: 'open_page', url: RESULT.url, notes: 'Two results.' },
+        { name: 'open_page', url: second.url, notes: 'La Rance makes 500 GWh.' },
+        // Reading a page twice does not make it a second Source.
+        { name: 'open_page', url: RESULT.url, notes: 'The long page is long.' },
+        { name: 'finish', language: 'pl', notes: 'Enough.' },
+      ],
+      ['Raport'],
+    );
+    const engine = createRunEngine({
+      agent,
+      web: fakeWeb(
+        { 'tidal power output': [RESULT, { ...second, snippet: '' }] },
+        { [RESULT.url]: PAGE, [second.url]: { title: second.title, text: longText } },
+      ),
+      store: inMemoryStore(),
+      clock: testClock(),
+      network: onlineNetwork,
+    });
+
+    await engine.startRun(QUESTION);
+
+    expect(seenBriefs).toHaveLength(1);
+    const brief = seenBriefs[0];
+    expect(brief).toMatchObject({
+      question: QUESTION,
+      language: 'pl',
+      notes: ['Two results.', 'La Rance makes 500 GWh.', 'The long page is long.', 'Enough.'],
+    });
+    expect(brief?.sources).toMatchObject([
+      { number: 1, url: RESULT.url, title: PAGE.title, excerpt: PAGE.text },
+      { number: 2, url: second.url, title: second.title },
+    ]);
+    expect(brief?.sources[1]?.excerpt.length).toBeLessThanOrEqual(REPORT_EXCERPT_CHARS);
+  });
+
+  it('saves the Report while it streams, about every 150 ms, and the whole Report at the end', async () => {
+    const { clock, advance } = manualClock();
+    const chunks = Array.from({ length: 10 }, (_, i) => `part ${i}. `);
+    const { agent: scripted } = scriptedAgent([{ name: 'finish', language: 'en', notes: '' }], []);
+    const agent: Agent = {
+      decide: (run) => scripted.decide(run),
+      async *writeReport() {
+        for (const chunk of chunks) {
+          advance(50);
+          yield chunk;
+        }
+      },
+    };
+    const saved: Array<{ at: number; run: Run }> = [];
+    const inner = inMemoryStore();
+    const store: Store = {
+      ...inner,
+      async saveRun(run) {
+        saved.push({ at: clock.now(), run: structuredClone(run) });
+        await inner.saveRun(run);
+      },
+    };
+    const engine = createRunEngine({ agent, web: fakeWeb({}, {}), store, clock, network: onlineNetwork });
+
+    const run = await store.getRun(await engine.startRun(QUESTION));
+
+    const drafts = saved.filter(({ run }) => run.status === 'writing' && run.report !== '');
+    expect(drafts.length).toBeGreaterThan(1);
+    expect(drafts.length).toBeLessThan(chunks.length);
+    for (const [i, draft] of drafts.entries()) {
+      const previous = drafts[i - 1];
+      if (previous) expect(draft.at - previous.at).toBeGreaterThanOrEqual(150);
+      expect(chunks.join('').startsWith(draft.run.status === 'writing' ? draft.run.report : '')).toBe(true);
+    }
+    expect(run).toMatchObject({ status: 'done', report: chunks.join('') });
+  });
+
+  it('saves text that arrives just after a save even if the stream then stalls', async () => {
+    const { clock, advance } = manualClock();
+    let stalled!: () => void;
+    const stall = new Promise<void>((resolve) => (stalled = resolve));
+    const { agent: scripted } = scriptedAgent([{ name: 'finish', language: 'en', notes: '' }], []);
+    const agent: Agent = {
+      decide: (run) => scripted.decide(run),
+      async *writeReport() {
+        yield 'First. ';
+        advance(10);
+        yield 'Second. ';
+        // The stream stalls here until the test has looked at what was saved.
+        await stall;
+        yield 'Third.';
+      },
+    };
+    const store = inMemoryStore();
+    const engine = createRunEngine({ agent, web: fakeWeb({}, {}), store, clock, network: onlineNetwork });
+
+    const finished = engine.startRun(QUESTION);
+    await vi.waitFor(async () => {
+      expect(await store.getActiveRun()).toMatchObject({ status: 'writing', report: 'First. ' });
+    });
+    advance(150);
+    await vi.waitFor(async () => {
+      expect(await store.getActiveRun()).toMatchObject({ status: 'writing', report: 'First. Second. ' });
+    });
+    stalled();
+
+    expect(await store.getRun(await finished)).toMatchObject({ status: 'done', report: 'First. Second. Third.' });
   });
 });

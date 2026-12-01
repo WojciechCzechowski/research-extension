@@ -1,7 +1,8 @@
-import type { Run, RunError, StoppedIn } from '../shared/run';
+import type { Run, RunError, RunOf, StoppedIn } from '../shared/run';
 
 // The Run lifecycle as one pure function (ADR 0008). It only changes a Run's
-// status and the fields that belong to it; Steps are added by the engine.
+// status and the fields that belong to it; Steps and the Report written so far
+// are added by the engine. Writing always starts from an empty Report.
 //
 // | From                    | Event               | To                  |
 // |-------------------------|---------------------|---------------------|
@@ -31,8 +32,6 @@ export type RunEvent =
 
 export type Transition = { accepted: true; run: Run } | { accepted: false; reason: string };
 
-type RunOf<Status extends Run['status']> = Extract<Run, { status: Status }>;
-
 export function transition(run: Run, event: RunEvent): Transition {
   const accept = (next: Run): Transition => ({ accepted: true, run: next });
   const reject = (): Transition => ({
@@ -46,7 +45,12 @@ export function transition(run: Run, event: RunEvent): Transition {
       switch (event.type) {
         case 'finish':
           return run.status === 'running'
-            ? accept({ ...commonFields(run), status: 'writing', language: event.language })
+            ? accept({
+                ...commonFields(run),
+                status: 'writing',
+                language: event.language,
+                report: '',
+              })
             : reject();
         case 'reportComplete':
           return run.status === 'writing'
@@ -109,7 +113,7 @@ function phaseOf(run: RunOf<'running' | 'writing'>): StoppedIn {
 function backInPhase(run: RunOf<'paused' | 'interrupted' | 'failed'>): Run {
   return run.stoppedIn.phase === 'running'
     ? { ...commonFields(run), status: 'running' }
-    : { ...commonFields(run), status: 'writing', language: run.stoppedIn.language };
+    : { ...commonFields(run), status: 'writing', language: run.stoppedIn.language, report: '' };
 }
 
 function assertNever(value: never): never {

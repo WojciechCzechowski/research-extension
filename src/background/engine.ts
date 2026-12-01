@@ -1,7 +1,9 @@
 import type { Action } from '../shared/contract';
+import { REPORT_SAVE_INTERVAL_MS } from '../shared/limits';
 import { RUN_SCHEMA_VERSION, type Run, type Step, type StepResult } from '../shared/run';
 import { WebFailure, type Agent, type Clock, type Network, type Store, type Web } from './interfaces';
 import { type RunEvent, transition } from './lifecycle';
+import { reportBriefOf } from './reportBrief';
 
 export type RunEngineDeps = {
   agent: Agent;
@@ -73,12 +75,50 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
     return run;
   }
 
+  // Saves the Report as it streams, at most every REPORT_SAVE_INTERVAL_MS, so
+  // the UI can show it as it is written without a save per chunk (ADR 0007).
+  // Text that arrives within the interval is saved once it is over, even if
+  // the stream has stalled. Saves are queued, so a draft can never land after
+  // the finished Run.
   async function writeReport(run: Run): Promise<Run> {
-    let report = '';
-    for await (const chunk of agent.writeReport(run)) report += chunk;
-    run = transitionOrThrow(run, { type: 'reportComplete', report });
-    await store.saveRun(run);
-    return run;
+    if (run.status !== 'writing')
+      throw new Error(`Cannot write the Report while the Run is ${run.status}`);
+    let draft = run;
+    let lastSavedAt = -Infinity;
+    let finished = false;
+    let laterSaveScheduled = false;
+    let saves = Promise.resolve();
+    const enqueueSave = (next: Run) => {
+      saves = saves.then(() => store.saveRun(next));
+      return saves;
+    };
+    const saveDraft = () => {
+      lastSavedAt = clock.now();
+      return enqueueSave(draft);
+    };
+
+    try {
+      for await (const chunk of agent.writeReport(reportBriefOf(run))) {
+        draft = { ...draft, report: draft.report + chunk };
+        const wait = lastSavedAt + REPORT_SAVE_INTERVAL_MS - clock.now();
+        if (wait <= 0) {
+          await saveDraft();
+        } else if (!laterSaveScheduled) {
+          laterSaveScheduled = true;
+          void clock.sleep(wait).then(() => {
+            laterSaveScheduled = false;
+            // Skipped if a save has happened since, or writing has ended.
+            if (finished || clock.now() - lastSavedAt < REPORT_SAVE_INTERVAL_MS) return;
+            saveDraft().catch((error: unknown) => console.error('Could not save the Report', error));
+          });
+        }
+      }
+    } finally {
+      finished = true;
+    }
+    const done = transitionOrThrow(draft, { type: 'reportComplete', report: draft.report });
+    await enqueueSave(done);
+    return done;
   }
 
   // Resuming an `interrupted` or retryable `failed` Run must also check for an

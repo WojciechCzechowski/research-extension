@@ -184,7 +184,7 @@ It works in two modes:
 
 ### UI
 - Side panel sections: question form, live Step list, Report, history, settings. Each section has its own error boundary. If Report rendering fails, the plain text is shown with a Copy button.
-- Report rendering converts model output into React elements (paragraphs, headings, lists, Citations); it never injects HTML. Headings are rebased so the Report starts at `h2` with no skipped levels. The container's `lang` comes from `finish`.
+- Report rendering converts model output into React elements (paragraphs, headings, lists, Citations); it never injects HTML. Headings are rebased so the Report starts one level below the heading it sits under (`h3` in the side panel, under its `h2` "Report") with no skipped levels. The container's `lang` comes from `finish`.
 - Citations are in-page links to the Sources list, named "Source n: <title>", with a hover/focus preview (title and domain) that can be dismissed with Esc and hovered over (WCAG 1.4.13). Each Source links to the page (marked "opens in new tab") and back to its Citation.
 - The full-report page reads the Run by id. PDF is produced by the browser's print dialog with a print stylesheet; Markdown is a download.
 - A browser notification is shown when a Run finishes while the panel is closed.
