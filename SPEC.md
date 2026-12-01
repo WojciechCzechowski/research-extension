@@ -110,7 +110,7 @@ It works in two modes:
 ### Platform and stack
 - Manifest V3, Chrome as the reference runtime, `minimum_chrome_version` 116 (needed for the side panel `open()` API). Other Chromium-based browsers are untested and stated as such.
 - TypeScript, Vite (plain multi-entry config: side panel, full-report page, offscreen document, service worker; no extension build plugin), React for the UI.
-- Approved dependencies: `react`, `react-dom`, `vite`, `typescript`, `@vitejs/plugin-react`, `@mozilla/readability`, `zod`, `@anthropic-ai/sdk`. Dev only: `vitest`, `@testing-library/react`, `jsdom`, `axe-core`. Anything else must be approved first.
+- Approved dependencies: `react`, `react-dom`, `vite`, `typescript`, `@vitejs/plugin-react`, `@mozilla/readability`, `zod`, `@anthropic-ai/sdk`. Dev only: `vitest`, `@testing-library/react`, `@testing-library/dom` (its required peer), `jsdom`, `axe-core`, and the type packages `@types/react`, `@types/react-dom` and `@types/chrome`. Anything else must be approved first.
 - Deliberately not used: no state-machine library, no Markdown library, no PDF library, no content script.
 - Permissions: `sidePanel`, `storage`, `unlimitedStorage`, `offscreen`, `alarms`, `scripting`, `tabs`, `tabGroups`, `notifications`, and host permissions for fetching arbitrary pages.
 
