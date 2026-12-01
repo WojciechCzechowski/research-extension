@@ -4,10 +4,10 @@
 
 **Blocked by:** 02 (Tracer bullet: a mock Run end to end)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] States `running`, `writing`, `done`, `cancelled`, `failed`, `interrupted`, `paused` as discriminated unions; the switch is exhaustive (adding a state fails type-checking until it is handled)
-- [ ] The Run records which phase (`running` or `writing`) it was in when it stopped; `paused`, `interrupted` and retryable `failed` return to that phase
-- [ ] `failed` carries `{ code, retryable }`; Resume from `failed` is only accepted when `retryable` is true
-- [ ] Table-driven test with one row per transition in the SPEC table, plus rows for rejected transitions (e.g. Resume from `done`, Cancel from `done`, Resume from non-retryable `failed`)
-- [ ] Only one active Run at a time is enforced by the engine (starting a second Run while one is active is rejected)
+- [x] States `running`, `writing`, `done`, `cancelled`, `failed`, `interrupted`, `paused` as discriminated unions; the switch is exhaustive (adding a state fails type-checking until it is handled)
+- [x] The Run records which phase (`running` or `writing`) it was in when it stopped; `paused`, `interrupted` and retryable `failed` return to that phase
+- [x] `failed` carries `{ code, retryable }`; Resume from `failed` is only accepted when `retryable` is true
+- [x] Table-driven test with one row per transition in the SPEC table, plus rows for rejected transitions (e.g. Resume from `done`, Cancel from `done`, Resume from non-retryable `failed`)
+- [x] Only one active Run at a time is enforced by the engine (starting a second Run while one is active is rejected)
