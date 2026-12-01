@@ -17,7 +17,7 @@ const retryable = { code: 'rate_limited', retryable: true };
 const fatal = { code: 'invalid_api_key', retryable: false };
 
 const running: Run = { ...base, status: 'running' };
-const writing: Run = { ...base, status: 'writing', language: 'en' };
+const writing: Run = { ...base, status: 'writing', language: 'en', report: '' };
 const done: Run = {
   ...base,
   status: 'done',

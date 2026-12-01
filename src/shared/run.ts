@@ -85,7 +85,8 @@ export type RunError = z.infer<typeof runErrorSchema>;
 // The lifecycle states (ADR 0008).
 export const runSchema = z.discriminatedUnion('status', [
   z.object({ ...runBase, status: z.literal('running') }),
-  z.object({ ...runBase, status: z.literal('writing'), language: z.string() }),
+  // `report` is the part of the Report written so far.
+  z.object({ ...runBase, status: z.literal('writing'), language: z.string(), report: z.string() }),
   z.object({
     ...runBase,
     status: z.literal('done'),

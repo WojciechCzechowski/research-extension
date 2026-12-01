@@ -1,7 +1,9 @@
 import type { Action } from '../shared/contract';
+import { REPORT_SAVE_INTERVAL_MS } from '../shared/limits';
 import { RUN_SCHEMA_VERSION, type Run, type Step, type StepResult } from '../shared/run';
 import { WebFailure, type Agent, type Clock, type Network, type Store, type Web } from './interfaces';
 import { type RunEvent, transition } from './lifecycle';
+import { reportBriefOf } from './reportBrief';
 
 export type RunEngineDeps = {
   agent: Agent;
@@ -73,12 +75,23 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
     return run;
   }
 
+  // Saves the Report as it streams, at most every REPORT_SAVE_INTERVAL_MS, so
+  // the UI can show it as it is written without a save per chunk (ADR 0007).
+  // Whatever arrived since the last save is saved with the finished Run.
   async function writeReport(run: Run): Promise<Run> {
-    let report = '';
-    for await (const chunk of agent.writeReport(run)) report += chunk;
-    run = transitionOrThrow(run, { type: 'reportComplete', report });
-    await store.saveRun(run);
-    return run;
+    if (run.status !== 'writing') throw new Error(`Cannot write the Report while the Run is ${run.status}`);
+    let draft = run;
+    let lastSavedAt = -Infinity;
+    for await (const chunk of agent.writeReport(reportBriefOf(run))) {
+      draft = { ...draft, report: draft.report + chunk };
+      if (clock.now() - lastSavedAt >= REPORT_SAVE_INTERVAL_MS) {
+        lastSavedAt = clock.now();
+        await store.saveRun(draft);
+      }
+    }
+    const done = transitionOrThrow(draft, { type: 'reportComplete', report: draft.report });
+    await store.saveRun(done);
+    return done;
   }
 
   // Resuming an `interrupted` or retryable `failed` Run must also check for an

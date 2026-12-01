@@ -1,10 +1,10 @@
 import type { Action } from '../../shared/contract';
 import { pageOf, type Step } from '../../shared/run';
-import type { Agent, Clock } from '../interfaces';
+import type { Agent, Clock, ReportBrief } from '../interfaces';
 import { BLOCKED_URL, FIRST_QUERY, PAGE_URLS, SECOND_QUERY } from './fixtures';
 
 const DECISION_DELAY_MS = 700;
-const REPORT_CHUNK_DELAY_MS = 120;
+const REPORT_WORD_DELAY_MS = 40;
 
 // What the Agent does after each Step of the Happy path scenario. Like a real
 // Agent it decides from the Run alone: the script is indexed by how many
@@ -47,15 +47,37 @@ export function createMockAgent(clock: Clock): Agent {
       return next(noteAbout(run.steps.at(-1)));
     },
 
-    // Written from the Notes, as a real Agent's Report is (ADR 0005).
-    async *writeReport(run) {
-      const notes = run.steps.map((step) => step.action.notes).filter((note) => note !== '');
-      const report = `This is a Mock mode Report for: "${run.question}"\n\n` + notes.join('\n\n');
-
-      for (const sentence of report.split(/(?<=\. )/)) {
-        await clock.sleep(REPORT_CHUNK_DELAY_MS);
-        yield sentence;
+    // Streamed a word at a time, as a real Agent's Report arrives.
+    async *writeReport(brief) {
+      for (const word of happyPathReport(brief).split(/(?<=\s)/)) {
+        await clock.sleep(REPORT_WORD_DELAY_MS);
+        yield word;
       }
     },
   };
+}
+
+// The Happy path Report, citing each fact's Source by the number the brief
+// gives it, as a real Agent would. A Source that was not read is not cited.
+function happyPathReport(brief: ReportBrief): string {
+  const cite = (url: string) => {
+    const source = brief.sources.find((candidate) => candidate.url === url);
+    return source ? ` [${source.number}]` : '';
+  };
+  const energy = cite(PAGE_URLS.energy);
+  const encyclopedia = cite(PAGE_URLS.encyclopedia);
+  const ecology = cite(PAGE_URLS.ecology);
+
+  return [
+    `This Mock mode Report answers: "${brief.question}"`,
+    '## How much they produce',
+    `Tidal power plants produce modest amounts of electricity. Worldwide they add up to only about 500 MW, a tiny share of global electricity${encyclopedia}.`,
+    [
+      `- La Rance in France, opened in 1966, has a capacity of 240 MW and produces about 500 GWh a year${energy}.`,
+      `- Sihwa Lake in South Korea, opened in 2011, is the largest at 254 MW${encyclopedia}.`,
+    ].join('\n'),
+    `Their output is predictable, but only sites with a large tidal range are suitable${energy}.`,
+    '## Effects on the environment',
+    `A barrage across an estuary slows the water, traps sediment and changes the tidal flats where wading birds feed${ecology}. Newer tidal lagoons and underwater turbines affect the environment less, but produce less energy per site${ecology}.`,
+  ].join('\n\n');
 }

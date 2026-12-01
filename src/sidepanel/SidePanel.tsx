@@ -13,6 +13,8 @@ import {
   type Step,
 } from '../shared/run';
 import { useStoredValue } from '../shared/useStoredValue';
+import { ErrorBoundary, SectionFailed } from './ErrorBoundary';
+import { Report } from './Report';
 
 // The side panel is a view of storage (ADR 0007): it sends one-way commands
 // and renders the latest Run as the service worker saves it.
@@ -24,7 +26,9 @@ export function SidePanel() {
   return (
     <main>
       <h1>Deep Research</h1>
-      <QuestionForm runIsActive={runIsActive} />
+      <ErrorBoundary fallback={<SectionFailed />}>
+        <QuestionForm runIsActive={runIsActive} />
+      </ErrorBoundary>
       {run && <RunView run={run} />}
     </main>
   );
@@ -70,6 +74,17 @@ function RunView({ run }: { run: Run }) {
     <section aria-labelledby="run-question">
       <h2 id="run-question">{run.question}</h2>
       <p>{statusText[run.status]}</p>
+      <ErrorBoundary fallback={<SectionFailed />}>
+        <StepList run={run} />
+      </ErrorBoundary>
+      {(run.status === 'writing' || run.status === 'done') && <Report run={run} />}
+    </section>
+  );
+}
+
+function StepList({ run }: { run: Run }) {
+  return (
+    <>
       {run.status === 'running' && (
         <>
           <Progress run={run} />
@@ -80,21 +95,17 @@ function RunView({ run }: { run: Run }) {
         {run.steps.map((step, index) => (
           <li key={index}>
             <p>{stepLabel(step)}</p>
-            {step.status === 'failed' && <p>
+            {step.status === 'failed' && (
+              <p>
                 <span aria-hidden="true">✕ </span>
                 {failureText[step.failure.code]}
-              </p>}
+              </p>
+            )}
             <StepNote note={run.steps[index + 1]?.action.notes} />
           </li>
         ))}
       </ol>
-      {run.status === 'done' && (
-        <section aria-labelledby="report-heading">
-          <h2 id="report-heading">Report</h2>
-          <p style={{ whiteSpace: 'pre-wrap' }}>{run.report}</p>
-        </section>
-      )}
-    </section>
+    </>
   );
 }
 
