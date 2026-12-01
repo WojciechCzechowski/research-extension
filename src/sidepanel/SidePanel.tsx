@@ -12,6 +12,14 @@ import {
   type StepFailureCode,
   type Step,
 } from '../shared/run';
+import {
+  isMockScenario,
+  MOCK_SCENARIO_KEY,
+  mockScenarioOf,
+  MOCK_SCENARIO_NAMES,
+  mockScenarios,
+  UNAVAILABLE_MOCK_SCENARIOS,
+} from '../shared/settings';
 import { useStoredValue } from '../shared/useStoredValue';
 import { ErrorBoundary, SectionFailed } from './ErrorBoundary';
 import { Report } from './Report';
@@ -30,6 +38,9 @@ export function SidePanel() {
         <QuestionForm runIsActive={runIsActive} />
       </ErrorBoundary>
       {run && <RunView run={run} />}
+      <ErrorBoundary fallback={<SectionFailed />}>
+        <Settings />
+      </ErrorBoundary>
     </main>
   );
 }
@@ -176,7 +187,7 @@ const failureText: Record<StepFailureCode, string> = {
   page_blocked: 'Blocked: the site refused access',
   page_timeout: 'Timed out: the site took too long to respond',
   extraction_empty: 'Empty: no readable text on the page',
-  url_not_allowed: 'Not opened: the address did not come from this Run’s search results',
+  url_not_allowed: 'Not allowed: URL wasn’t in the search results',
   search_unavailable: 'Search unavailable: the search could not be reached',
 };
 
@@ -215,6 +226,41 @@ function SlowStepMessage({ run }: { run: Run }) {
 
   if (now - since < SLOW_STEP_MS) return null;
   return <p>Taking longer than usual. You can wait or write the report now.</p>;
+}
+
+// Settings are not Runs, so the panel writes them itself; the service worker
+// reads them when a Run starts.
+function Settings() {
+  const scenario = mockScenarioOf(useStoredValue(MOCK_SCENARIO_KEY, isMockScenario));
+  const headingId = useId();
+  const hintId = useId();
+  return (
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId}>Settings</h2>
+      <label htmlFor="mock-scenario">Mock scenario</label>
+      <select
+        id="mock-scenario"
+        value={scenario}
+        aria-describedby={hintId}
+        onChange={(event) => {
+          chrome.storage.local
+            .set({ [MOCK_SCENARIO_KEY]: event.target.value })
+            .catch((error: unknown) => console.error('Could not save the Mock scenario', error));
+        }}
+      >
+        {mockScenarios.map((option) => {
+          const unavailable = UNAVAILABLE_MOCK_SCENARIOS.has(option);
+          return (
+            <option key={option} value={option} disabled={unavailable}>
+              {MOCK_SCENARIO_NAMES[option]}
+              {unavailable && ' (coming soon)'}
+            </option>
+          );
+        })}
+      </select>
+      <p id={hintId}>Mock mode plays a scripted Run. A new scenario applies from the next Run.</p>
+    </section>
+  );
 }
 
 function stepLabel(step: Step): string {

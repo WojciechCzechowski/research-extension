@@ -10,8 +10,10 @@ import {
   type LimitKind,
   type Run,
   type Step,
+  type StepFailureCode,
   type StepResult,
 } from '../shared/run';
+import { isDiscoveredUrl } from './discoveredUrls';
 import {
   WebFailure,
   type Agent,
@@ -22,6 +24,8 @@ import {
 } from './interfaces';
 import { type RunEvent, transition } from './lifecycle';
 import { reportBriefOf } from './reportBrief';
+
+type PendingStep = Extract<Step, { status: 'pending' }>;
 
 export type RunEngineDeps = {
   agent: Agent;
@@ -86,6 +90,27 @@ export function createRunEngine({
     }
   }
 
+  // A failed Step is recorded and the Run carries on; the Agent sees it.
+  async function carryOutStep(run: Run, pending: PendingStep): Promise<Step> {
+    const failed = (code: StepFailureCode): Step => ({
+      ...pending,
+      status: 'failed',
+      finishedAt: clock.now(),
+      failure: { code },
+    });
+    const { action } = pending;
+    // Checked before the web is asked, so a URL that isn't a Discovered URL is never fetched (ADR 0003).
+    if (action.name === 'open_page' && !isDiscoveredUrl(run, action.url))
+      return failed('url_not_allowed');
+    try {
+      const result = await carryOut(action);
+      return { ...pending, status: 'done', finishedAt: clock.now(), result };
+    } catch (error) {
+      if (!(error instanceof WebFailure)) throw error;
+      return failed(error.code);
+    }
+  }
+
   function transitionOrThrow(run: Run, event: RunEvent): Run {
     const next = transition(run, event);
     if (!next.accepted) throw new Error(next.reason);
@@ -123,7 +148,7 @@ export function createRunEngine({
       const action = decided;
 
       // Saved as pending before it runs, so a restart can run it again (ADR 0006).
-      const pending: Step = {
+      const pending: PendingStep = {
         status: 'pending',
         action,
         startedAt: clock.now(),
@@ -131,25 +156,7 @@ export function createRunEngine({
       run = { ...run, steps: [...run.steps, pending] };
       await store.saveRun(run);
 
-      // A failed Step is recorded and the Run carries on; the Agent sees it.
-      let finished: Step;
-      try {
-        const result = await carryOut(action);
-        finished = {
-          ...pending,
-          status: 'done',
-          finishedAt: clock.now(),
-          result,
-        };
-      } catch (error) {
-        if (!(error instanceof WebFailure)) throw error;
-        finished = {
-          ...pending,
-          status: 'failed',
-          finishedAt: clock.now(),
-          failure: { code: error.code },
-        };
-      }
+      const finished = await carryOutStep(run, pending);
       run = { ...run, steps: [...run.steps.slice(0, -1), finished] };
 
       if (action.name === 'finish')

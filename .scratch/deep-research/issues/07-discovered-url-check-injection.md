@@ -4,10 +4,10 @@
 
 **Blocked by:** 04 (Happy-path fake web)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An `open_page` URL must match one of this Run's search results, compared after dropping the fragment and lowercasing the host, with the query string matching exactly; otherwise the Step fails with `url_not_allowed`
-- [ ] Links found inside pages are never followed
-- [ ] Page text passed to the Agent is wrapped in delimiters and marked untrusted
-- [ ] Settings has a Mock scenario selector (Happy path, Prompt injection, Invalid reply, Rate limited); unimplemented scenarios may be disabled until their tickets land
-- [ ] Seam 1 tests: the injection scenario, plus URL-matching edge cases (fragment, host case, query mismatch)
+- [x] An `open_page` URL must match one of this Run's search results, compared after dropping the fragment and lowercasing the host, with the query string matching exactly; otherwise the Step fails with `url_not_allowed`
+- [x] Links found inside pages are never followed
+- [x] Page text passed to the Agent is wrapped in delimiters and marked untrusted
+- [x] Settings has a Mock scenario selector (Happy path, Prompt injection, Invalid reply, Rate limited); unimplemented scenarios may be disabled until their tickets land
+- [x] Seam 1 tests: the injection scenario, plus URL-matching edge cases (fragment, host case, query mismatch)

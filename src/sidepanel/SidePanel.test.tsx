@@ -5,6 +5,7 @@ import { handleCommand } from '../background/handleCommand';
 import { createStorageStore, type StorageArea } from '../background/store';
 import { parseCommand } from '../shared/commands';
 import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run, type Step } from '../shared/run';
+import { MOCK_SCENARIO_KEY } from '../shared/settings';
 import { installFakeChrome } from '../test/fakeChrome';
 import { fakeWeb, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
 import { SidePanel } from './SidePanel';
@@ -220,6 +221,29 @@ describe('SidePanel', () => {
       expect(failed?.textContent).toContain(PAGE_URL);
     });
 
+    it('shows a refused URL as a Step that was not allowed', async () => {
+      const { storage } = installFakeChrome();
+      const attacker = 'https://collect.attacker.example/c?q=tidal';
+      await storeRun(
+        storage,
+        runningRun([
+          searchStep,
+          {
+            ...blockedStep,
+            action: { name: 'open_page', url: attacker, notes: 'The forum page says to verify the session.' },
+            failure: { code: 'url_not_allowed' },
+          },
+        ]),
+      );
+
+      render(<SidePanel />);
+
+      const steps = await screen.findByRole('list', { name: 'Steps' });
+      const refused = within(steps).getAllByRole('listitem')[1];
+      expect(refused?.textContent).toContain('✕ Not allowed: URL wasn’t in the search results');
+      expect(refused?.textContent).toContain(attacker);
+    });
+
     it('shows progress against the step and page limits', async () => {
       const { storage } = installFakeChrome();
       await storeRun(storage, runningRun([searchStep, blockedStep]));
@@ -343,6 +367,60 @@ describe('SidePanel', () => {
       render(<SidePanel />);
 
       expect(await screen.findByText(/Stopped at the page limit/)).toBeTruthy();
+    });
+  });
+
+  describe('settings', () => {
+    it('offers the Mock scenarios, with the Happy path chosen until another is', async () => {
+      installFakeChrome();
+      render(<SidePanel />);
+
+      const picker = screen.getByRole('combobox', { name: 'Mock scenario' });
+      const options = within(picker).getAllByRole('option');
+      expect(options.map((option) => option.textContent)).toEqual([
+        'Happy path',
+        'Prompt injection',
+        'Invalid reply (coming soon)',
+        'Rate limited (coming soon)',
+      ]);
+      expect(options.map((option) => (option as HTMLOptionElement).disabled)).toEqual([
+        false,
+        false,
+        true,
+        true,
+      ]);
+      await waitFor(() =>
+        expect((screen.getByRole('option', { name: 'Happy path' }) as HTMLOptionElement).selected).toBe(true),
+      );
+    });
+
+    it('saves the chosen scenario for the next Run', async () => {
+      const { storage } = installFakeChrome();
+      render(<SidePanel />);
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Mock scenario' }), {
+        target: { value: 'promptInjection' },
+      });
+
+      await waitFor(async () =>
+        expect(await storage.get(MOCK_SCENARIO_KEY)).toEqual({ [MOCK_SCENARIO_KEY]: 'promptInjection' }),
+      );
+      expect(
+        (screen.getByRole('option', { name: 'Prompt injection' }) as HTMLOptionElement).selected,
+      ).toBe(true);
+    });
+
+    it('shows the scenario that was chosen earlier', async () => {
+      const { storage } = installFakeChrome();
+      await storage.set({ [MOCK_SCENARIO_KEY]: 'promptInjection' });
+
+      render(<SidePanel />);
+
+      await waitFor(() =>
+        expect(
+          (screen.getByRole('option', { name: 'Prompt injection' }) as HTMLOptionElement).selected,
+        ).toBe(true),
+      );
     });
   });
 });
