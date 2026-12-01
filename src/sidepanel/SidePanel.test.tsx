@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRunEngine } from '../background/engine';
 import { handleCommand } from '../background/handleCommand';
 import { createStorageStore, type StorageArea } from '../background/store';
@@ -21,6 +21,24 @@ function askQuestion(question: string) {
 
 async function storeRun(storage: StorageArea, run: Run) {
   await storage.set({ [runKey(run.id)]: run, [RUN_INDEX_KEY]: [run.id] });
+}
+
+// The first line of each Step: what it did, without its Note or failure.
+function stepLabels(steps: HTMLElement) {
+  return within(steps)
+    .getAllByRole('listitem')
+    .map((item) => item.firstElementChild?.textContent);
+}
+
+function runningRun(steps: Step[], createdAt = 0): Run {
+  return {
+    schemaVersion: RUN_SCHEMA_VERSION,
+    id: 'r1',
+    question: QUESTION,
+    createdAt,
+    status: 'running',
+    steps,
+  };
 }
 
 const searchStep: Step = {
@@ -69,11 +87,7 @@ describe('SidePanel', () => {
     render(<SidePanel />);
 
     const steps = await screen.findByRole('list', { name: 'Steps' });
-    expect(
-      within(steps)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Searching: tidal power output', `Reading: ${PAGE_URL}`]);
+    expect(stepLabels(steps)).toEqual(['Searching: tidal power output', `Reading: ${PAGE_URL}`]);
     fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
       target: { value: 'Another question' },
     });
@@ -125,11 +139,7 @@ describe('SidePanel', () => {
     const report = await screen.findByRole('region', { name: 'Report' });
     expect(report.textContent).toContain('Tidal plants produce modest amounts of energy.');
     const steps = screen.getByRole('list', { name: 'Steps' });
-    expect(
-      within(steps)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual([
+    expect(stepLabels(steps)).toEqual([
       'Searching: tidal power output',
       'Reading: Tidal power - Encyclopedia',
       'Finished researching',
@@ -137,5 +147,93 @@ describe('SidePanel', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', false),
     );
+  });
+
+  describe('Notes, failed Steps and progress', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const blockedStep: Step = {
+      status: 'failed',
+      action: { name: 'open_page', url: PAGE_URL, notes: 'Found a promising page.' },
+      startedAt: 2,
+      finishedAt: 3,
+      failure: { code: 'page_blocked' },
+    };
+
+    it("shows each finished Step's Note, which is what the Agent chose to keep from its result", async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(
+        storage,
+        runningRun([
+          searchStep,
+          {
+            status: 'done',
+            action: { name: 'open_page', url: PAGE_URL, notes: 'Two results; the first looks best.' },
+            startedAt: 2,
+            finishedAt: 3,
+            result: { type: 'page', title: 'Tidal power', text: 'La Rance makes 500 GWh.' },
+          },
+          {
+            status: 'pending',
+            action: { name: 'search', query: 'more', notes: 'La Rance makes 500 GWh a year.' },
+            startedAt: 4,
+          },
+        ]),
+      );
+
+      render(<SidePanel />);
+
+      const items = within(await screen.findByRole('list', { name: 'Steps' })).getAllByRole(
+        'listitem',
+      );
+      expect(items[0]?.textContent).toContain('Two results; the first looks best.');
+      expect(items[1]?.textContent).toContain('La Rance makes 500 GWh a year.');
+      // Nothing has been learned from the pending Step yet.
+      expect(items[2]?.textContent).not.toContain('Note');
+    });
+
+    it('shows a failed Step with an icon and a plain-language reason, and the Run carries on', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, runningRun([searchStep, blockedStep]));
+
+      render(<SidePanel />);
+
+      const steps = await screen.findByRole('list', { name: 'Steps' });
+      const failed = within(steps).getAllByRole('listitem')[1];
+      expect(failed?.textContent).toContain('✕ Blocked: the site refused access');
+      expect(failed?.textContent).toContain(PAGE_URL);
+    });
+
+    it('shows progress against the step and page limits', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, runningRun([searchStep, blockedStep]));
+
+      render(<SidePanel />);
+
+      expect(await screen.findByText('Step 2 of 20 · Page 1 of 8')).toBeTruthy();
+    });
+
+    it('says so when a Step takes longer than about 20 seconds, and not before', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(10_000);
+      const { storage } = installFakeChrome();
+      const pendingStep: Step = {
+        status: 'pending',
+        action: { name: 'open_page', url: PAGE_URL, notes: '' },
+        startedAt: 10_000,
+      };
+      await storeRun(storage, runningRun([searchStep, pendingStep], 10_000));
+      const message = /Taking longer than usual\. You can wait or write the report now/;
+
+      render(<SidePanel />);
+      await screen.findByRole('list', { name: 'Steps' });
+      expect(screen.queryByText(message)).toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+
+      expect(screen.getByText(message)).toBeTruthy();
+    });
   });
 });

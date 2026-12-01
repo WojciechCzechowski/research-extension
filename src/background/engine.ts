@@ -1,6 +1,6 @@
 import type { Action } from '../shared/contract';
 import { RUN_SCHEMA_VERSION, type Run, type Step, type StepResult } from '../shared/run';
-import type { Agent, Clock, Network, Store, Web } from './interfaces';
+import { WebFailure, type Agent, type Clock, type Network, type Store, type Web } from './interfaces';
 import { type RunEvent, transition } from './lifecycle';
 
 export type RunEngineDeps = {
@@ -47,14 +47,21 @@ export function createRunEngine({ agent, web, store, clock }: RunEngineDeps) {
       run = { ...run, steps: [...run.steps, pending] };
       await store.saveRun(run);
 
-      const result = await carryOut(action);
-      const done: Step = {
-        ...pending,
-        status: 'done',
-        finishedAt: clock.now(),
-        result,
-      };
-      run = { ...run, steps: [...run.steps.slice(0, -1), done] };
+      // A failed Step is recorded and the Run carries on; the Agent sees it.
+      let finished: Step;
+      try {
+        const result = await carryOut(action);
+        finished = { ...pending, status: 'done', finishedAt: clock.now(), result };
+      } catch (error) {
+        if (!(error instanceof WebFailure)) throw error;
+        finished = {
+          ...pending,
+          status: 'failed',
+          finishedAt: clock.now(),
+          failure: { code: error.code },
+        };
+      }
+      run = { ...run, steps: [...run.steps.slice(0, -1), finished] };
 
       if (action.name === 'finish')
         run = transitionOrThrow(run, {

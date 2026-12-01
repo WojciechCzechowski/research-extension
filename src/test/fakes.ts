@@ -1,7 +1,7 @@
-import type { Agent, Clock, Network, Store, Web } from '../background/interfaces';
+import { WebFailure, type Agent, type Clock, type Network, type Store, type Web } from '../background/interfaces';
 import { createStorageStore, type StorageArea } from '../background/store';
 import type { Action } from '../shared/contract';
-import type { Page, Run, SearchResult } from '../shared/run';
+import type { Page, Run, SearchResult, StepFailureCode } from '../shared/run';
 import { createMemoryStorageArea } from './memoryStorageArea';
 
 // Fakes for the Run engine's interfaces (SPEC.md, "Seam 1").
@@ -27,7 +27,7 @@ export function scriptedAgent(actions: Action[], reportChunks: string[]) {
 
 export function fakeWeb(
   searchResults: Record<string, SearchResult[]>,
-  pages: Record<string, Page>,
+  pages: Record<string, Page | { failure: StepFailureCode }>,
 ): Web {
   return {
     async search(query) {
@@ -36,6 +36,7 @@ export function fakeWeb(
     async readPage(url) {
       const page = pages[url];
       if (!page) throw new Error(`No fake page for ${url}`);
+      if ('failure' in page) throw new WebFailure(page.failure);
       return page;
     },
   };
