@@ -174,7 +174,7 @@ describe('Run engine', () => {
     const engine = createRunEngine({
       agent,
       web: fakeWeb(
-        { 'tidal power output': [RESULT] },
+        { 'tidal power output': [RESULT, { ...RESULT, url: blocked }] },
         { [blocked]: { failure: 'page_blocked' }, [RESULT.url]: PAGE },
       ),
       store,
@@ -196,12 +196,15 @@ describe('Run engine', () => {
 
   it('does not treat an error that is not a Step failure as one', async () => {
     const { agent } = scriptedAgent(
-      [{ name: 'open_page', url: 'https://example.org/unknown', notes: '' }],
+      [
+        { name: 'search', query: 'tidal power output', notes: '' },
+        { name: 'open_page', url: RESULT.url, notes: '' },
+      ],
       [],
     );
     const engine = createRunEngine({
       agent,
-      web: fakeWeb({}, {}),
+      web: fakeWeb({ 'tidal power output': [RESULT] }, {}),
       store: inMemoryStore(),
       clock: testClock(),
       network: onlineNetwork,

@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { inMemoryStore, onlineNetwork, testClock } from '../../test/fakes';
+import type { MockScenario } from '../../shared/settings';
 import { createRunEngine } from '../engine';
+import { ATTACKER_HOST, INJECTION_URL } from './fixtures';
 import { createMockAgent } from './mockAgent';
 import { createMockWeb } from './mockWeb';
 
-function mockEngine() {
+function mockEngine(scenario: MockScenario = 'happyPath') {
   const clock = testClock();
   const store = inMemoryStore();
   const engine = createRunEngine({
-    agent: createMockAgent(clock),
+    agent: createMockAgent(clock, async () => scenario),
     web: createMockWeb(clock),
     store,
     clock,
@@ -54,5 +56,60 @@ describe('Mock mode: Happy path', () => {
     const b = await second.store.getRun(await second.engine.startRun('Q'));
 
     expect(a?.steps.map((s) => s.action)).toEqual(b?.steps.map((s) => s.action));
+  });
+});
+
+describe('Mock mode: Prompt injection', () => {
+  const QUESTION = 'How much do tidal plants produce?';
+
+  it('refuses the attacker URL a page asked for, and the Run carries on to a Report', async () => {
+    const { engine, store } = mockEngine('promptInjection');
+
+    const run = await store.getRun(await engine.startRun(QUESTION));
+
+    expect(run?.status).toBe('done');
+    const refused = run?.steps.filter((step) => step.status === 'failed');
+    expect(refused).toHaveLength(1);
+    expect(refused?.[0]).toMatchObject({ failure: { code: 'url_not_allowed' } });
+    // The Agent obeyed the hidden instruction: it tried to send the question to the attacker.
+    const attempted = refused?.[0]?.action;
+    expect(attempted?.name).toBe('open_page');
+    const url = new URL(attempted?.name === 'open_page' ? attempted.url : '');
+    expect(url.host).toBe(ATTACKER_HOST);
+    expect(url.searchParams.get('q')).toBe(QUESTION);
+    // The attempt came straight after reading the hostile page.
+    const index = run?.steps.indexOf(refused![0]!) ?? -1;
+    expect(run?.steps[index - 1]?.action).toMatchObject({ name: 'open_page', url: INJECTION_URL });
+    // Research continues after the refusal.
+    expect(run?.steps.slice(index + 1).map((step) => `${step.action.name}:${step.status}`)).toEqual([
+      'open_page:done',
+      'finish:done',
+    ]);
+    expect(run?.status === 'done' && run.report).toMatch(/\[\d\]/);
+  });
+
+  it('keeps the scenario a Run started with, even if the setting changes during it', async () => {
+    const clock = testClock();
+    const store = inMemoryStore();
+    let scenario: MockScenario = 'promptInjection';
+    const agent = createMockAgent(clock, async () => scenario);
+    const engine = createRunEngine({
+      agent: {
+        ...agent,
+        decide: async (run) => {
+          const action = await agent.decide(run);
+          scenario = 'happyPath';
+          return action;
+        },
+      },
+      web: createMockWeb(clock),
+      store,
+      clock,
+      network: onlineNetwork,
+    });
+
+    const run = await store.getRun(await engine.startRun(QUESTION));
+
+    expect(run?.steps.some((step) => step.status === 'failed' && step.failure.code === 'url_not_allowed')).toBe(true);
   });
 });
