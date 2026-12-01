@@ -14,6 +14,7 @@ export type Block =
   | { type: 'paragraph'; content: Inline[] }
   | { type: 'list'; ordered: boolean; items: Inline[][] };
 
+// h1 belongs to the page the Report is on, so a Report never uses it.
 export type HeadingLevel = 2 | 3 | 4 | 5 | 6;
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -27,12 +28,16 @@ type RawBlock =
   | { type: 'paragraph'; lines: string[] }
   | { type: 'list'; ordered: boolean; items: string[] };
 
-// `cited` holds the Source numbers the Report cites, so the Sources list knows
-// which have a Citation to go back to.
-export function parseReport(text: string): { blocks: Block[]; cited: Set<number> } {
+// `topLevel` is the level of the Report's first heading: one below the heading
+// the Report sits under. `cited` holds the Source numbers the Report cites, so
+// the Sources list knows which have a Citation to go back to.
+export function parseReport(
+  text: string,
+  topLevel: HeadingLevel,
+): { blocks: Block[]; cited: Set<number> } {
   const cited = new Set<number>();
   const inline = (raw: string) => parseInline(raw, cited);
-  const rebase = headingRebaser();
+  const rebase = headingRebaser(topLevel);
 
   const blocks = splitBlocks(text).map((block): Block => {
     switch (block.type) {
@@ -98,15 +103,15 @@ function splitBlocks(text: string): RawBlock[] {
   return blocks;
 }
 
-// Maps the Agent's heading depths onto h2–h6 so the Report starts at h2 and
-// never skips a level: a heading is one level below the nearest shallower
-// heading before it, whatever depth the Agent gave it.
-function headingRebaser() {
+// Maps the Agent's heading depths onto levels from `topLevel` to h6 so the
+// Report never skips a level: a heading is one level below the nearest
+// shallower heading before it, whatever depth the Agent gave it.
+function headingRebaser(topLevel: HeadingLevel) {
   const open: number[] = [];
   return (depth: number): HeadingLevel => {
     while (open.length > 0 && (open.at(-1) ?? 0) >= depth) open.pop();
     open.push(depth);
-    return Math.min(open.length + 1, 6) as HeadingLevel;
+    return Math.min(topLevel + open.length - 1, 6) as HeadingLevel;
   };
 }
 

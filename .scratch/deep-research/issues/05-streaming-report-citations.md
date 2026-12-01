@@ -9,7 +9,7 @@
 - [ ] The Agent interface writes the Report as a text stream in a separate call from `finish` (ADR 0004); it receives all Notes plus capped excerpts of the Sources and emits plain text with `[n]` markers
 - [ ] Report saves during streaming are throttled to about every 150 ms; the UI updates from storage
 - [ ] Rendering turns model output into React elements (paragraphs, headings, lists, Citations) and never injects HTML; no Markdown library
-- [ ] Headings are rebased so the Report starts at `h2` with no skipped levels; the container's `lang` comes from `finish`'s `language`
+- [ ] Headings are rebased so the Report starts one level below the heading it sits under (`h3` under the panel's `h2` "Report") with no skipped levels; the container's `lang` comes from `finish`'s `language`
 - [ ] Citations are in-page links named "Source n: <title>"; the preview shows on hover and focus, can be dismissed with Esc and can be hovered over (WCAG 1.4.13)
 - [ ] Each Source links to its page (marked "opens in new tab") and back to its Citation
 - [ ] The Report region is `aria-busy` while streaming

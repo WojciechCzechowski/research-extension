@@ -61,7 +61,7 @@ async function showRun(run: Run) {
 }
 
 describe('Report', () => {
-  it('renders headings starting at h2 with no skipped levels', async () => {
+  it('nests the headings under the Report heading, from h3, with no skipped levels', async () => {
     const { report } = await showRun(doneRun());
 
     const levels = (level: number) =>
@@ -69,9 +69,10 @@ describe('Report', () => {
         .queryAllByRole('heading', { level })
         .map((heading) => heading.textContent);
     expect(levels(1)).toEqual([]);
-    expect(levels(2)).toEqual(['Report', 'Wyniki']);
-    expect(levels(3)).toEqual(['Szczegóły', 'Wpływ na środowisko']);
-    expect(levels(4)).toEqual([]);
+    expect(levels(2)).toEqual(['Report']);
+    expect(levels(3)).toEqual(['Wyniki']);
+    expect(levels(4)).toEqual(['Szczegóły', 'Wpływ na środowisko']);
+    expect(levels(5)).toEqual([]);
   });
 
   it("declares the Report's language from finish", async () => {

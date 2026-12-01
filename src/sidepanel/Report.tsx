@@ -29,7 +29,8 @@ type LinkIds = ReturnType<typeof useLinkIds>;
 
 function RenderedReport({ run }: { run: ReportRun }) {
   const ids = useLinkIds();
-  const { blocks, cited } = useMemo(() => parseReport(run.report), [run.report]);
+  // The Report's headings nest under the region's h2 "Report".
+  const { blocks, cited } = useMemo(() => parseReport(run.report, 3), [run.report]);
   const sources = useMemo(() => sourcesOf(run), [run]);
   const sourceByNumber = new Map(sources.map((source) => [source.number, source]));
   const renderContent = (content: Inline[]) => renderInline(content, sourceByNumber, ids);
