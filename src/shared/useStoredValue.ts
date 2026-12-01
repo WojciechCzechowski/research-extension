@@ -10,7 +10,7 @@ export function useStoredValue<T>(
   const [value, setValue] = useState<T | undefined>(undefined);
 
   useEffect(() => {
-    let active = true;
+    let initialReadWanted = true;
     const accept = (raw: unknown) => setValue(isValid(raw) ? raw : undefined);
 
     const onChanged = (
@@ -20,7 +20,7 @@ export function useStoredValue<T>(
       const change = changes[key];
       if (areaName !== 'local' || !change) return;
       // A change can arrive before the initial read resolves; the change is newer.
-      active = false;
+      initialReadWanted = false;
       accept(change.newValue);
     };
 
@@ -28,12 +28,12 @@ export function useStoredValue<T>(
     chrome.storage.local
       .get(key)
       .then((items) => {
-        if (active) accept(items[key]);
+        if (initialReadWanted) accept(items[key]);
       })
       .catch((error: unknown) => console.error('Could not read storage', key, error));
 
     return () => {
-      active = false;
+      initialReadWanted = false;
       chrome.storage.onChanged.removeListener(onChanged);
     };
   }, [key, isValid]);

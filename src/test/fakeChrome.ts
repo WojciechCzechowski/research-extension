@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import type { StorageArea } from '../background/handleCommand';
 
 type ChangeListener = (
   changes: Record<string, chrome.storage.StorageChange>,
@@ -12,7 +13,7 @@ export function installFakeChrome() {
   const listeners = new Set<ChangeListener>();
   const sentMessages: unknown[] = [];
 
-  const local = {
+  const local: StorageArea = {
     async get(key: string) {
       return key in data ? { [key]: structuredClone(data[key]) } : {};
     },
