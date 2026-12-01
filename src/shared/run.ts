@@ -23,6 +23,19 @@ const stepResultSchema = z.discriminatedUnion('type', [
 ]);
 export type StepResult = z.infer<typeof stepResultSchema>;
 
+// Why a Step's Action could not be carried out. The Run continues and the
+// Agent is shown the failure (SPEC.md, "Failures, timeouts and retries").
+export const stepFailureCodes = [
+  'page_blocked',
+  'page_timeout',
+  'extraction_empty',
+  'url_not_allowed',
+  'search_unavailable',
+] as const;
+const stepFailureSchema = z.object({ code: z.enum(stepFailureCodes) });
+export type StepFailure = z.infer<typeof stepFailureSchema>;
+export type StepFailureCode = StepFailure['code'];
+
 // A Step is saved as `pending` before its Action is carried out (ADR 0006).
 const stepSchema = z.discriminatedUnion('status', [
   z.object({
@@ -36,6 +49,13 @@ const stepSchema = z.discriminatedUnion('status', [
     startedAt: z.number(),
     finishedAt: z.number(),
     result: stepResultSchema,
+  }),
+  z.object({
+    status: z.literal('failed'),
+    action: actionSchema,
+    startedAt: z.number(),
+    finishedAt: z.number(),
+    failure: stepFailureSchema,
   }),
 ]);
 export type Step = z.infer<typeof stepSchema>;

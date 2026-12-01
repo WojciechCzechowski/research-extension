@@ -1,46 +1,51 @@
 import type { Action } from '../../shared/contract';
-import { pageOf, type Run } from '../../shared/run';
+import { pageOf, type Run, type Step } from '../../shared/run';
 import type { Agent, Clock } from '../interfaces';
+import { BLOCKED_URL, FIRST_QUERY, PAGE_URLS, SECOND_QUERY } from './fixtures';
 
 const DECISION_DELAY_MS = 700;
 const REPORT_CHUNK_DELAY_MS = 120;
 
-// A minimal scripted Agent: search once, open the first result, finish.
-// It decides from the Run alone, like a real Agent. Ticket 04 replaces this
-// script with the Mock scenarios.
-export function createMockAgent(clock: Clock): Agent {
-  function nextAction(run: Run): Action {
-    const lastStep = run.steps.at(-1);
-    if (!lastStep) return { name: 'search', query: run.question, notes: '' };
+// What the Agent does after each Step of the Happy path scenario. Like a real
+// Agent it decides from the Run alone: the script is indexed by how many
+// Steps there are, and every Note is written about the previous Step's result.
+const script: Array<(note: string) => Action> = [
+  (notes) => ({ name: 'search', query: FIRST_QUERY, notes }),
+  (notes) => ({ name: 'open_page', url: PAGE_URLS.energy, notes }),
+  (notes) => ({ name: 'open_page', url: BLOCKED_URL, notes }),
+  (notes) => ({ name: 'open_page', url: PAGE_URLS.encyclopedia, notes }),
+  (notes) => ({ name: 'search', query: SECOND_QUERY, notes }),
+  (notes) => ({ name: 'open_page', url: PAGE_URLS.ecology, notes }),
+  (notes) => ({ name: 'finish', language: 'en', notes }),
+];
 
-    if (lastStep.status === 'done' && lastStep.result.type === 'search') {
-      const first = lastStep.result.results[0];
-      if (first) {
-        return {
-          name: 'open_page',
-          url: first.url,
-          notes: `"${first.title}" looks most relevant.`,
-        };
-      }
-    }
-
-    // The fixture page is short, so the Note keeps all of it.
-    const page = pageOf(lastStep);
-    return {
-      name: 'finish',
-      language: 'en',
-      notes: page ? `"${page.title}" says: ${page.text}` : 'Nothing useful was found.',
-    };
+// The Note is the Agent's takeaway from the previous Step (ADR 0005).
+function noteAbout(step: Step | undefined): string {
+  if (!step) return '';
+  if (step.status === 'failed') return 'That page refused access, so it cannot be used.';
+  if (step.status === 'pending') return '';
+  if (step.result.type === 'search') {
+    const [first] = step.result.results;
+    return first
+      ? `${step.result.results.length} results; "${first.title}" looks most relevant.`
+      : 'Nothing came back for that search.';
   }
+  const page = pageOf(step);
+  // The fixture pages are short, so the Note keeps all of their text.
+  return page ? `"${page.title}" says: ${page.text}` : '';
+}
 
+export function createMockAgent(clock: Clock): Agent {
   return {
     async decide(run) {
       await clock.sleep(DECISION_DELAY_MS);
-      return nextAction(run);
+      const next = script[run.steps.length] ?? script.at(-1);
+      if (!next) throw new Error('The Mock script is empty');
+      return next(noteAbout(run.steps.at(-1)));
     },
 
     // Written from the Notes, as a real Agent's Report is (ADR 0005).
-    async *writeReport(run) {
+    async *writeReport(run: Run) {
       const notes = run.steps.map((step) => step.action.notes).filter((note) => note !== '');
       const report = `This is a Mock mode Report for: "${run.question}"\n\n` + notes.join('\n\n');
 

@@ -1,5 +1,5 @@
 import type { Action } from '../shared/contract';
-import type { Page, Run, SearchResult } from '../shared/run';
+import type { Page, Run, SearchResult, StepFailureCode } from '../shared/run';
 
 // The five interfaces the Run engine depends on. Mock mode and tests supply
 // fakes for all of them; own-key mode supplies real ones (SPEC.md, "Modules").
@@ -10,6 +10,16 @@ export interface Agent {
   writeReport(run: Run): AsyncIterable<string>;
 }
 
+// What `Web` throws when one Step cannot be carried out. The engine records it
+// on the Step and the Run continues; any other error is not a Step failure.
+export class WebFailure extends Error {
+  constructor(readonly code: StepFailureCode) {
+    super(code);
+    this.name = 'WebFailure';
+  }
+}
+
+// Both methods reject with a `WebFailure` when the Step fails.
 export interface Web {
   search(query: string): Promise<SearchResult[]>;
   readPage(url: string): Promise<Page>;

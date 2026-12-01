@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { sendCommand } from '../shared/commands';
+import { DEFAULT_LIMITS, SLOW_STEP_MS } from '../shared/limits';
 import {
   isActive,
   isRun,
@@ -8,6 +9,7 @@ import {
   RUN_INDEX_KEY,
   runKey,
   type Run,
+  type StepFailureCode,
   type Step,
 } from '../shared/run';
 import { useStoredValue } from '../shared/useStoredValue';
@@ -68,9 +70,19 @@ function RunView({ run }: { run: Run }) {
     <section aria-labelledby="run-question">
       <h2 id="run-question">{run.question}</h2>
       <p>{statusText[run.status]}</p>
+      {run.status === 'running' && (
+        <>
+          <Progress run={run} />
+          <SlowStepMessage run={run} />
+        </>
+      )}
       <ol aria-label="Steps">
         {run.steps.map((step, index) => (
-          <li key={index}>{stepLabel(step)}</li>
+          <li key={index}>
+            <p>{stepLabel(step)}</p>
+            {step.status === 'failed' && <p>✕ {failureText[step.failure.code]}</p>}
+            <StepNote note={run.steps[index + 1]?.action.notes} />
+          </li>
         ))}
       </ol>
       {run.status === 'done' && (
@@ -81,6 +93,62 @@ function RunView({ run }: { run: Run }) {
       )}
     </section>
   );
+}
+
+// A Note is the Agent's takeaway from a Step's result, so it arrives with the
+// next Action (ADR 0005) and is shown under the Step it is about.
+function StepNote({ note }: { note: string | undefined }) {
+  if (!note) return null;
+  return (
+    <p>
+      <strong>Note:</strong> {note}
+    </p>
+  );
+}
+
+const failureText: Record<StepFailureCode, string> = {
+  page_blocked: 'Blocked: the site refused access',
+  page_timeout: 'Timed out: the site took too long to respond',
+  extraction_empty: 'Empty: no readable text on the page',
+  url_not_allowed: 'Not opened: the address did not come from this Run’s search results',
+  search_unavailable: 'Search unavailable: the search could not be reached',
+};
+
+function Progress({ run }: { run: Run }) {
+  const pages = run.steps.filter((step) => step.action.name === 'open_page').length;
+  const { maxSteps, maxPages } = DEFAULT_LIMITS;
+  return (
+    <p>
+      {`Step ${run.steps.length} of ${maxSteps}`}
+      {pages > 0 && ` · Page ${pages} of ${maxPages}`}
+    </p>
+  );
+}
+
+// When the Run last made progress: its latest Step started or finished, or the
+// Run itself was created while the Agent decides on the first Action.
+function lastProgressAt(run: Run): number {
+  const last = run.steps.at(-1);
+  if (!last) return run.createdAt;
+  return last.status === 'pending' ? last.startedAt : last.finishedAt;
+}
+
+function SlowStepMessage({ run }: { run: Run }) {
+  const since = lastProgressAt(run);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const wait = since + SLOW_STEP_MS - Date.now();
+    if (wait <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    const timer = setTimeout(() => setNow(Date.now()), wait);
+    return () => clearTimeout(timer);
+  }, [since]);
+
+  if (now - since < SLOW_STEP_MS) return null;
+  return <p>Taking longer than usual. You can wait or write the report now.</p>;
 }
 
 function stepLabel(step: Step): string {

@@ -157,4 +157,55 @@ describe('Run engine', () => {
       reason: { message: expect.stringMatching(/already active/) },
     });
   });
+
+  it('records a failed page on its Step, shows it to the Agent, and carries on', async () => {
+    const blocked = 'https://example.org/blocked';
+    const { agent, seenRuns } = scriptedAgent(
+      [
+        { name: 'search', query: 'tidal power output', notes: '' },
+        { name: 'open_page', url: blocked, notes: 'Found a promising page.' },
+        { name: 'open_page', url: RESULT.url, notes: 'That page refused access.' },
+        { name: 'finish', language: 'en', notes: 'Enough.' },
+      ],
+      ['Report'],
+    );
+    const store = inMemoryStore();
+    const engine = createRunEngine({
+      agent,
+      web: fakeWeb(
+        { 'tidal power output': [RESULT] },
+        { [blocked]: { failure: 'page_blocked' }, [RESULT.url]: PAGE },
+      ),
+      store,
+      clock: testClock(),
+      network: onlineNetwork,
+    });
+
+    const run = await store.getRun(await engine.startRun(QUESTION));
+
+    expect(run?.status).toBe('done');
+    expect(run?.steps.map((step) => step.status)).toEqual(['done', 'failed', 'done', 'done']);
+    expect(run?.steps[1]).toMatchObject({
+      status: 'failed',
+      action: { name: 'open_page', url: blocked },
+      failure: { code: 'page_blocked' },
+    });
+    expect(seenRuns[2]?.steps[1]).toMatchObject({ status: 'failed', failure: { code: 'page_blocked' } });
+  });
+
+  it('fails the Run on an error that is not a Step failure', async () => {
+    const { agent } = scriptedAgent(
+      [{ name: 'open_page', url: 'https://example.org/unknown', notes: '' }],
+      [],
+    );
+    const engine = createRunEngine({
+      agent,
+      web: fakeWeb({}, {}),
+      store: inMemoryStore(),
+      clock: testClock(),
+      network: onlineNetwork,
+    });
+
+    await expect(engine.startRun(QUESTION)).rejects.toThrow('No fake page');
+  });
 });
