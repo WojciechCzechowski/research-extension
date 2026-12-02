@@ -16,6 +16,8 @@ const MAX_RESULTS = 10;
 const isAbort = (error: unknown) =>
   error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError');
 
+// The timeouts here only cancel the request: the engine owns the Step's
+// timeout and its failure (ADR 0012).
 // The real Web: DuckDuckGo's HTML results and fetched pages. Neither request
 // carries the user's cookies (ADR 0003). There is no fallback search provider.
 export function createRealWeb(
@@ -30,9 +32,9 @@ export function createRealWeb(
           signal: AbortSignal.timeout(TIMEOUTS.searchMs),
         });
         // DuckDuckGo answers a bot check with 202 and a page without results.
-        if (response.status !== 200) throw new WebFailure('search_unavailable');
+        if (response.status !== 200) throw new Error(`Search answered ${response.status}`);
         const { results, challenged } = await parser.parseSearch(await response.text());
-        if (challenged) throw new WebFailure('search_unavailable');
+        if (challenged) throw new Error('Search answered with a bot check');
         return results.slice(0, MAX_RESULTS);
       } catch {
         // Whatever went wrong, the search could not be used.
@@ -57,7 +59,9 @@ export function createRealWeb(
         // A refused connection, a CORS or TLS error: the site did not let us in.
         throw new WebFailure(isAbort(error) ? 'page_timeout' : 'page_blocked');
       }
-      const page = await parser.extractPage(html, url);
+      // A parser that fails (no offscreen document, a page Readability chokes on)
+      // fails this Step only, never the Run.
+      const page = await parser.extractPage(html, url).catch(() => undefined);
       if (!page) throw new WebFailure('extraction_empty');
       return page;
     },

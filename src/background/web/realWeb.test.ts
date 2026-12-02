@@ -144,3 +144,11 @@ describe('real readPage', () => {
     expect(await failureOf(w.readPage(url))).toBe(code);
   });
 });
+
+describe('a parser that fails', () => {
+  it('fails the Step with extraction_empty, not the Run', async () => {
+    const broken: HtmlParser = { ...parser, extractPage: () => Promise.reject(new Error('no offscreen')) };
+    const w = createRealWeb(broken, (async () => html(sample('article.html'))) as unknown as typeof fetch);
+    expect(await failureOf(w.readPage('https://example.org/a'))).toBe('extraction_empty');
+  });
+});

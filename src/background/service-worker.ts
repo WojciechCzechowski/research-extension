@@ -43,7 +43,7 @@ const web: Web = {
 
 const store = createStorageStore(chrome.storage.local);
 
-// Mock mode is the only mode until own-key mode arrives (tickets 13–15).
+// The Agent is still the mock one until ticket 14; own-key mode already uses the real web.
 const engine = createRunEngine({
   agent: createMockAgent(systemClock, chosenMockScenario),
   web,

@@ -12,7 +12,7 @@ export const offscreenRequestSchema = z.discriminatedUnion('type', [
     target: z.literal(OFFSCREEN_TARGET),
     type: z.literal('extractPage'),
     html: z.string(),
-    url: z.string(),
+    url: z.url(),
   }),
 ]);
 export type OffscreenRequest = z.infer<typeof offscreenRequestSchema>;

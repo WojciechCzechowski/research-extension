@@ -9,10 +9,17 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
   if (!parsed.success) return false;
   const request = parsed.data;
   let response: OffscreenResponse;
-  if (request.type === 'parseSearch') {
-    response = { type: 'search', ...parseSearchResults(request.html) };
-  } else {
-    response = { type: 'page', page: extractPage(request.html, request.url) };
+  try {
+    response =
+      request.type === 'parseSearch'
+        ? { type: 'search', ...parseSearchResults(request.html) }
+        : { type: 'page', page: extractPage(request.html, request.url) };
+  } catch {
+    // Readability can throw on odd markup; answer "nothing readable" rather than not at all.
+    response =
+      request.type === 'parseSearch'
+        ? { type: 'search', results: [], challenged: true }
+        : { type: 'page' };
   }
   sendResponse(response);
   return false;
