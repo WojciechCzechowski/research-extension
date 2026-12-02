@@ -13,6 +13,7 @@ import { installFakeChrome } from '../test/fakeChrome';
 import { QUESTION_DRAFT_KEY } from './questionDraft';
 import { SidePanel } from './SidePanel';
 import { ANNOUNCE_INTERVAL_MS } from './StatusAnnouncer';
+import { TEST_AGENT } from '../test/testAgent';
 
 // Seam 2: what a screen-reader or keyboard user gets from the panel (ADR 0011).
 
@@ -45,12 +46,13 @@ const finishStep: Step = {
 };
 
 function running(steps: Step[], id = 'r1'): Run {
-  return { schemaVersion: RUN_SCHEMA_VERSION, id, question: QUESTION, createdAt: 0, status: 'running', steps };
+  return { schemaVersion: RUN_SCHEMA_VERSION, agent: TEST_AGENT, id, question: QUESTION, createdAt: 0, status: 'running', steps };
 }
 
 function done(steps: Step[], id = 'r1'): RunOf<'done'> {
   return {
     schemaVersion: RUN_SCHEMA_VERSION,
+    agent: TEST_AGENT,
     id,
     question: QUESTION,
     createdAt: 0,
@@ -61,8 +63,9 @@ function done(steps: Step[], id = 'r1'): RunOf<'done'> {
   };
 }
 
-function writing(steps: Step[], report: string): RunOf<'writing'> {
-  return { ...done(steps), status: 'writing', report };
+function writing(steps: Step[]): RunOf<'writing'> {
+  const { report: _, ...rest } = done(steps);
+  return { ...rest, status: 'writing', writingStartedAt: 9 };
 }
 
 type Storage = ReturnType<typeof installFakeChrome>['storage'];
@@ -106,16 +109,21 @@ describe('Status region', () => {
     expect(status().textContent).toBe('Reading page 3 of 8');
 
     const steps = [searchStep, readStep(1), readStep(2), readStep(3), finishStep];
-    await save(storage, writing(steps, 'La Rance'));
+    await save(storage, writing(steps));
     await act(() => vi.advanceTimersByTime(ANNOUNCE_INTERVAL_MS));
     expect(status().textContent).toBe('Writing report');
 
-    // The Report streaming in is not announced; only that it is ready.
-    await save(storage, writing(steps, 'La Rance produces'));
+    // The Report is announced once, when it is ready, and not again.
     await act(() => vi.advanceTimersByTime(ANNOUNCE_INTERVAL_MS));
-    expect(status().textContent).toBe('Writing report');
     await save(storage, done(steps));
     expect(status().textContent).toBe('Report ready, 3 sources');
+    const announcements: string[] = [];
+    const observer = new MutationObserver(() => announcements.push(status().textContent ?? ''));
+    observer.observe(status(), { childList: true, characterData: true, subtree: true });
+    await save(storage, { ...done(steps) });
+    await act(() => vi.advanceTimersByTime(ANNOUNCE_INTERVAL_MS));
+    observer.disconnect();
+    expect(announcements).toEqual([]);
   });
 
   it('announces a Run started after the panel opened from its first phase', async () => {
@@ -244,7 +252,7 @@ describe('axe', () => {
   it('passes on the Report and its Sources, while writing and when done', async () => {
     const { storage } = installFakeChrome();
     const steps = [readStep(1), readStep(2), finishStep];
-    await save(storage, writing(steps, 'La Rance [1]'));
+    await save(storage, writing(steps));
     const { container } = render(<SidePanel />);
     await screen.findByRole('region', { name: 'Report' });
     await expectNoViolations(container);

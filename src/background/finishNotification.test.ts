@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { createPanelPresence, withFinishNotification, type Notifier } from './finishNotification';
-import type { Run } from '../shared/run';
+import { RUN_SCHEMA_VERSION, type Run, type RunOf } from '../shared/run';
 import type { Store } from './interfaces';
+import { TEST_AGENT } from '../test/testAgent';
 
-const base = { schemaVersion: 1 as const, id: 'r1', question: 'Why?', createdAt: 0, steps: [] };
-const done: Run = { ...base, status: 'done', language: 'en', report: 'x' };
+const base = {
+  schemaVersion: RUN_SCHEMA_VERSION,
+  agent: TEST_AGENT,
+  id: 'r1',
+  question: 'Why?',
+  createdAt: 0,
+  steps: [],
+};
+const done: RunOf<'done'> = { ...base, status: 'done', language: 'en', report: 'x' };
 
 function setup(open: boolean) {
   const shown: Array<{ id: string; title: string; message: string }> = [];

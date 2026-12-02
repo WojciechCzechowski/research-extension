@@ -12,6 +12,7 @@ import {
 } from '../shared/settings';
 import { installFakeChrome } from '../test/fakeChrome';
 import { SidePanel } from './SidePanel';
+import { TEST_AGENT } from '../test/testAgent';
 
 // The text of the elements an element is described by (aria-describedby).
 function description(element: HTMLElement): string {
@@ -220,6 +221,7 @@ describe('Settings: limits', () => {
     const { storage } = installFakeChrome();
     const run: Run = {
       schemaVersion: RUN_SCHEMA_VERSION,
+      agent: TEST_AGENT,
       id: 'r1',
       question: 'Q',
       createdAt: Date.now(),

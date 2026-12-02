@@ -4,6 +4,7 @@ import type { Mode } from '../shared/settings';
 import type { Action } from '../shared/contract';
 import type { Agent } from './interfaces';
 import { createModeAgent } from './modeAgent';
+import { TEST_AGENT } from '../test/testAgent';
 
 function namedAgent(name: string): Agent {
   return {
@@ -18,6 +19,7 @@ function namedAgent(name: string): Agent {
 
 const run = (id: string): Run => ({
   schemaVersion: RUN_SCHEMA_VERSION,
+  agent: TEST_AGENT,
   id,
   question: 'Q',
   createdAt: 0,

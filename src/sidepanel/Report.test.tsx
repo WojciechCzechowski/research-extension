@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run, type Step } from '../shared/run';
 import { installFakeChrome } from '../test/fakeChrome';
 import { SidePanel } from './SidePanel';
+import { TEST_AGENT } from '../test/testAgent';
 
 // Seam 2: the panel renders a saved Run's Report, its Citations and Sources.
 
@@ -43,6 +44,7 @@ const REPORT = [
 function doneRun(report = REPORT): Run {
   return {
     schemaVersion: RUN_SCHEMA_VERSION,
+    agent: TEST_AGENT,
     id: 'r1',
     question: QUESTION,
     createdAt: 0,
@@ -172,21 +174,28 @@ describe('Report', () => {
     expect(within(sources).getByRole('link', { name: 'Back to citation for Source 1' })).toBeTruthy();
   });
 
-  it('shows the Report as it streams, marked busy until it is done', async () => {
+  it('holds one quiet line while the Report is written, then shows the whole Report at once', async () => {
     const writing: Run = {
       schemaVersion: RUN_SCHEMA_VERSION,
+      agent: TEST_AGENT,
       id: 'r1',
       question: QUESTION,
       createdAt: 0,
       status: 'writing',
       language: 'pl',
-      report: 'La Rance produkuje [1',
+      writingStartedAt: 3,
       steps,
     };
     const { storage, report } = await showRun(writing);
 
+    // The region keeps its heading and language, and is busy.
     expect(report.getAttribute('aria-busy')).toBe('true');
-    expect(report.textContent).toContain('La Rance produkuje [1');
+    expect(report.getAttribute('lang')).toBe('pl');
+    expect(within(report).getByRole('heading', { level: 2 }).textContent).toBe('Report');
+    const line = within(report).getByText('Writing report from 2 sources…');
+    expect(line.getAttribute('lang')).toBe('en');
+    expect(report.querySelectorAll('p')).toHaveLength(1);
+    expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
 
     await act(async () => {
       await storage.set({ [runKey('r1')]: doneRun('La Rance produkuje 500 GWh [1].') });
@@ -194,6 +203,7 @@ describe('Report', () => {
 
     const done = screen.getByRole('region', { name: 'Report' });
     expect(done.getAttribute('aria-busy')).toBe('false');
+    expect(within(done).queryByText(/Writing report/)).toBeNull();
     expect(within(done).getByRole('link', { name: 'Source 1: Tidal power output' })).toBeTruthy();
   });
 });

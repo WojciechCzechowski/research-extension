@@ -6,7 +6,7 @@ import { domainOf, sourcesOf } from '../shared/sources';
 // Report with its Citations as `[n]`, and a numbered Sources list that the
 // numbers point to. Built from the same parse as the rendered Report, so the
 // two always agree on headings, lists and Citations.
-export function reportToMarkdown(run: RunOf<'writing' | 'done'>): string {
+export function reportToMarkdown(run: RunOf<'done'>): string {
   // The question is the h1, so the Report's own headings start at h2.
   const { blocks } = parseReport(run.report, 2);
   const parts = [`# ${oneLine(run.question)}`, ...blocks.map(blockToMarkdown)];

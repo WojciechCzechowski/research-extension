@@ -9,6 +9,7 @@ import { MOCK_SCENARIO_KEY } from '../shared/settings';
 import { installFakeChrome } from '../test/fakeChrome';
 import { fakeWeb, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
 import { SidePanel } from './SidePanel';
+import { TEST_AGENT } from '../test/testAgent';
 
 const QUESTION = 'How much energy do tidal power plants produce?';
 const PAGE_URL = 'https://example.org/tidal-power';
@@ -34,6 +35,7 @@ function stepLabels(steps: HTMLElement) {
 function runningRun(steps: Step[], createdAt = 0): Run {
   return {
     schemaVersion: RUN_SCHEMA_VERSION,
+    agent: TEST_AGENT,
     id: 'r1',
     question: QUESTION,
     createdAt,
@@ -71,6 +73,7 @@ describe('SidePanel', () => {
     const { storage } = installFakeChrome();
     await storeRun(storage, {
       schemaVersion: RUN_SCHEMA_VERSION,
+      agent: TEST_AGENT,
       id: 'r1',
       question: QUESTION,
       createdAt: 0,
@@ -277,6 +280,89 @@ describe('SidePanel', () => {
     });
   });
 
+  describe('writing the Report', () => {
+    const readStep: Step = {
+      status: 'done',
+      action: { name: 'open_page', url: PAGE_URL, notes: '' },
+      startedAt: 2,
+      finishedAt: 3,
+      result: { type: 'page', title: 'Tidal power', text: 'La Rance.' },
+    };
+    const finishStep: Step = {
+      status: 'done',
+      action: { name: 'finish', language: 'en', notes: '' },
+      startedAt: 4,
+      finishedAt: 5,
+      result: { type: 'finish' },
+    };
+    const steps = [searchStep, readStep, finishStep];
+    const writingRun = (agent: Run['agent'] = TEST_AGENT, writingStartedAt = 0): Run => ({
+      ...runningRun(steps),
+      agent,
+      status: 'writing',
+      language: 'en',
+      writingStartedAt,
+    });
+    const isOpen = (steps: HTMLElement) => steps.closest('details')?.open;
+    afterEach(() => vi.useRealTimers());
+
+    it('keeps the Steps open and holds one line for the Report, with no "Go to report"', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, writingRun());
+      render(<SidePanel />);
+
+      const report = await screen.findByRole('region', { name: 'Report' });
+      expect(isOpen(screen.getByRole('log', { name: 'Steps' }))).toBe(true);
+      expect(report.textContent).toBe('ReportWriting report from 1 source…');
+      expect(screen.queryByRole('button', { name: 'Go to report' })).toBeNull();
+      expect(screen.queryByRole('link', { name: /Open full report/ })).toBeNull();
+    });
+
+    it('folds the Steps and shows the whole Report in the same change once it is done', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, writingRun());
+      render(<SidePanel />);
+      await screen.findByText('Writing report from 1 source…');
+
+      await act(async () => {
+        await storage.set({
+          [runKey('r1')]: { ...runningRun(steps), status: 'done', language: 'en', report: 'Tidal plants [1].' },
+        });
+      });
+
+      const report = screen.getByRole('region', { name: 'Report' });
+      expect(report.textContent).toContain('Tidal plants');
+      expect(isOpen(screen.getByRole('log', { name: 'Steps' }))).toBe(false);
+      expect(screen.getByRole('button', { name: 'Go to report' })).toBeTruthy();
+    });
+
+    it.each<[string, Run['agent'], number]>([
+      ['the Mock', { mode: 'mock', scenario: 'happyPath' }, 4_000],
+      ['Haiku', { mode: 'byok', model: 'claude-haiku-5-5' }, 45_000],
+      ['Sonnet', { mode: 'byok', model: 'claude-sonnet-5-5' }, 90_000],
+      ['Opus', { mode: 'byok', model: 'claude-opus-5-5' }, 150_000],
+    ])('says it is still writing once writing takes longer than usual for %s, and offers Cancel', async (_, agent, slowMs) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(10_000);
+      const { storage } = installFakeChrome();
+      await storeRun(storage, writingRun(agent, 10_000));
+      const message = 'Still writing the report. This can take a couple of minutes. You can wait or cancel.';
+
+      render(<SidePanel />);
+      await screen.findByRole('region', { name: 'Report' });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(slowMs - 1_000);
+      });
+      expect(screen.queryByText(message)).toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Cancel Run' })).toBeTruthy();
+    });
+  });
+
   describe('stopping a Run', () => {
     it('explains why Start is disabled while a Run is active', async () => {
       const { storage } = installFakeChrome();
@@ -319,11 +405,11 @@ describe('SidePanel', () => {
         ...runningRun([searchStep]),
         status: 'writing',
         language: 'en',
-        report: 'Partly',
+        writingStartedAt: 0,
       });
       render(<SidePanel />);
 
-      await screen.findByText('Writing report…');
+      await screen.findByRole('region', { name: 'Report' });
       expect(screen.queryByRole('button', { name: 'Write report now' })).toBeNull();
     });
 
@@ -479,6 +565,7 @@ describe('SidePanel', () => {
       const { storage } = installFakeChrome();
       await storeRun(storage, {
         schemaVersion: RUN_SCHEMA_VERSION,
+        agent: TEST_AGENT,
         id: 'r1',
         question: QUESTION,
         createdAt: 0,

@@ -118,3 +118,26 @@ export function toggleableNetwork(online = true): Network & { setOnline(online: 
 export function inMemoryStore(area: StorageArea = createMemoryStorageArea()): Store {
   return createStorageStore(area);
 }
+
+// A Store that keeps a copy of every Run saved to it, in order.
+export function recordingStore(inner: Store = inMemoryStore()) {
+  const saved: Run[] = [];
+  const store: Store = {
+    ...inner,
+    async addRun(run) {
+      saved.push(structuredClone(run));
+      await inner.addRun(run);
+    },
+    async saveRun(run) {
+      saved.push(structuredClone(run));
+      await inner.saveRun(run);
+    },
+  };
+  return { store, saved };
+}
+
+// The saved Runs that carried a Report without being done. A Report is saved
+// once, complete, with the Run that is done (ADR 0013), so this stays empty.
+export function reportsSavedBeforeDone(saved: Run[]): Run[] {
+  return saved.filter((run) => run.status !== 'done' && 'report' in run);
+}

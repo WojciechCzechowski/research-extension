@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run } from '../shared/run';
 import { installFakeChrome } from '../test/fakeChrome';
 import { SidePanel } from './SidePanel';
+import { TEST_AGENT } from '../test/testAgent';
 
 // Seam 2: when the Report can't be rendered, its section falls back to the
 // plain text with a Copy button, and the rest of the panel still works.
@@ -17,6 +18,7 @@ const REPORT = 'La Rance produces about 500 GWh a year [1].\n\n## Impact';
 
 const run: Run = {
   schemaVersion: RUN_SCHEMA_VERSION,
+  agent: TEST_AGENT,
   id: 'r1',
   question: 'How much energy do tidal power plants produce?',
   createdAt: 0,

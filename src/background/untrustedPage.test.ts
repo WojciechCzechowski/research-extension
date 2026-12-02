@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AGENT_PAGE_CHARS } from '../shared/limits';
 import { RUN_SCHEMA_VERSION, type Run, type Step } from '../shared/run';
 import { latestPageForAgent } from './untrustedPage';
+import { TEST_AGENT } from '../test/testAgent';
 
 const URL_A = 'https://example.org/a';
 const URL_B = 'https://example.org/b';
@@ -19,6 +20,7 @@ function pageStep(url: string, title: string, text: string): Step {
 function runWith(steps: Step[]): Run {
   return {
     schemaVersion: RUN_SCHEMA_VERSION,
+    agent: TEST_AGENT,
     id: 'r1',
     question: 'Q',
     createdAt: 0,

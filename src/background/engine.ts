@@ -5,7 +5,6 @@ import {
   MAX_FAILED_STEPS_IN_A_ROW,
   MAX_RATE_LIMIT_RETRIES,
   RATE_LIMIT_BACKOFF_MS,
-  REPORT_SAVE_INTERVAL_MS,
   PAGE_STEP_MS,
   TIMEOUTS,
   type Limits,
@@ -15,12 +14,14 @@ import {
   runError,
   type LimitKind,
   type Run,
+  type RunAgent,
   type RunError,
   type RunOf,
   type Step,
   type StepFailureCode,
   type StepResult,
 } from '../shared/run';
+import { DEFAULT_MOCK_SCENARIO } from '../shared/settings';
 import { isDiscoveredUrl } from './discoveredUrls';
 import {
   AgentFailure,
@@ -57,10 +58,10 @@ function failedStepsAtEnd(run: Run): number {
   return count;
 }
 
-function withoutRetry(run: Run): Run {
+function withoutRetry<R extends Run>(run: R): R {
   if (!('retry' in run) || !run.retry) return run;
   const { retry: _, ...rest } = run;
-  return rest;
+  return rest as R;
 }
 
 export type RunEngineDeps = {
@@ -71,7 +72,12 @@ export type RunEngineDeps = {
   network: Network;
   // The limits the user has set, read when research begins or continues.
   limits?: Limits | (() => Promise<Limits>);
+  // The Agent the user has chosen (the Mock scenario, or the model with an
+  // own key), read when a Run starts and recorded on it (ADR 0013).
+  chosenAgent?: () => Promise<RunAgent>;
 };
+
+const DEFAULT_AGENT: RunAgent = { mode: 'mock', scenario: DEFAULT_MOCK_SCENARIO };
 
 // Runs the agent loop and is the only writer of Runs (ADR 0001, ADR 0007).
 // It asks the Agent for one Action at a time, carries it out, saves the Step,
@@ -113,6 +119,7 @@ export function createRunEngine({
   clock,
   network,
   limits: limitsSource = DEFAULT_LIMITS,
+  chosenAgent = async () => DEFAULT_AGENT,
 }: RunEngineDeps) {
   // The Run this engine is working on, if any. Only one Run is active at a time.
   let inFlight: InFlight | undefined;
@@ -256,6 +263,7 @@ export function createRunEngine({
     return transitionOrThrow(run, {
       type: 'finish',
       language: FALLBACK_REPORT_LANGUAGE,
+      at: clock.now(),
       ...(stoppedAtLimit && { stoppedAtLimit }),
     });
   }
@@ -271,6 +279,7 @@ export function createRunEngine({
       run = transitionOrThrow(run, {
         type: 'finish',
         language: pending.action.language,
+        at: clock.now(),
       });
     await store.saveRun(run);
     return run;
@@ -359,97 +368,71 @@ export function createRunEngine({
     return run;
   }
 
-  // Saves the Report as it streams, at most every REPORT_SAVE_INTERVAL_MS, so
-  // the UI can show it as it is written without a save per chunk (ADR 0007).
-  // Text that arrives within the interval is saved once it is over, even if
-  // the stream has stalled. Saves are queued, so a draft can never land after
-  // the finished Run. A stream that sends no text for TIMEOUTS.reportSilenceMs
-  // fails the Run as `agent_timeout` (ADR 0012). After a rate limit the Run
-  // is given back still writing, with the retry it waits for.
+  // Collects the streamed Report in memory and saves it once, complete, with
+  // `reportComplete`: no partial Report is ever saved (ADR 0013). The text is
+  // still streamed so that a stall is noticed: no text for
+  // TIMEOUTS.reportSilenceMs fails the Run as `agent_timeout` (ADR 0012).
+  // After a rate limit the Run is given back still writing, with the retry
+  // it waits for. A Run that stops writing any other way keeps no Report.
   async function streamReport(run: Run, control: InFlight): Promise<Run> {
     if (run.status !== 'writing')
       throw new Error(`Cannot write the Report while the Run is ${run.status}`);
-    // A Report interrupted part way is written again from the start (ADR 0006).
-    let draft: WorkingRun = { ...run, report: '' };
-    let lastSavedAt = -Infinity;
-    let finished = false;
-    let laterSaveScheduled = false;
-    let saves = Promise.resolve();
-    const enqueueSave = (next: Run) => {
-      saves = saves.then(() => store.saveRun(next));
-      return saves;
-    };
-    const saveDraft = () => {
-      lastSavedAt = clock.now();
-      return enqueueSave(draft);
-    };
+    // A Report interrupted part way is written again from the start (ADR 0006),
+    // after a restart or a rate limit too, so the time the panel counts from
+    // starts again with it (ADR 0013).
+    let writing: WorkingRun = run;
+    if (run.writingStartedAt !== clock.now()) {
+      writing = { ...run, writingStartedAt: clock.now() };
+      await store.saveRun(writing);
+    }
+    let report = '';
 
     const goOffline = (from: WorkingRun) => transitionOrThrow(from, { type: 'goOffline' });
     const chunks = agent.writeReport(reportBriefOf(run))[Symbol.asyncIterator]();
-    // Ends writing without waiting for the Agent, which may be stuck, and
-    // saves how it ended once the drafts before it are saved.
+    // Ends writing without waiting for the Agent, which may be stuck.
     const stop = async (next: Run) => {
       void Promise.resolve(chunks.return?.()).catch(() => {});
-      finished = true;
-      await enqueueSave(next);
+      await store.saveRun(next);
       return next;
     };
-    try {
-      for (;;) {
-        // Cancel ends a Report in progress; "Write report now" has no more to do.
-        let next: IteratorResult<string> | 'cancelled' | typeof TIMED_OUT;
-        try {
-          next = await within(
-            Promise.race([chunks.next(), control.cancelled]),
-            TIMEOUTS.reportSilenceMs,
-          );
-        } catch (error) {
-          if (!(error instanceof AgentFailure)) throw error;
-          return await stop(
-            error.code === 'rate_limited'
-              ? afterRateLimit(draft, error.retryAfterMs)
-              : isNetworkDrop(error.code)
-                ? goOffline(draft)
-                : transitionOrThrow(draft, { type: 'fail', error: runError(error.code) }),
-          );
-        }
-        if (next === 'cancelled') return await stop(transitionOrThrow(draft, { type: 'cancel' }));
-        if (next === TIMED_OUT)
-          return await stop(
-            isNetworkDrop('agent_timeout')
-              ? goOffline(draft)
-              : transitionOrThrow(draft, { type: 'fail', error: runError('agent_timeout') }),
-          );
-        if (next.done) break;
-        // The partial Report is dropped: it is written again once back online.
-        if (!network.isOnline()) return await stop(goOffline(draft));
-        const chunk = next.value;
-        // Text is arriving, so the retry the Run waited for is over.
-        const { retry: _, ...rest } = draft;
-        draft = { ...rest, report: draft.report + chunk };
-        const wait = lastSavedAt + REPORT_SAVE_INTERVAL_MS - clock.now();
-        if (wait <= 0) {
-          await saveDraft();
-        } else if (!laterSaveScheduled) {
-          laterSaveScheduled = true;
-          void clock.sleep(wait).then(() => {
-            laterSaveScheduled = false;
-            // Skipped if a save has happened since, or writing has ended.
-            if (finished || clock.now() - lastSavedAt < REPORT_SAVE_INTERVAL_MS) return;
-            saveDraft().catch((error: unknown) =>
-              console.error('Could not save the Report', error),
-            );
-          });
-        }
+    for (;;) {
+      // Cancel ends a Report in progress; "Write report now" has no more to do.
+      let next: IteratorResult<string> | 'cancelled' | typeof TIMED_OUT;
+      try {
+        next = await within(
+          Promise.race([chunks.next(), control.cancelled]),
+          TIMEOUTS.reportSilenceMs,
+        );
+      } catch (error) {
+        if (!(error instanceof AgentFailure)) throw error;
+        return await stop(
+          error.code === 'rate_limited'
+            ? afterRateLimit(writing, error.retryAfterMs)
+            : isNetworkDrop(error.code)
+              ? goOffline(writing)
+              : transitionOrThrow(writing, { type: 'fail', error: runError(error.code) }),
+        );
       }
-    } finally {
-      finished = true;
+      if (next === 'cancelled') return await stop(transitionOrThrow(writing, { type: 'cancel' }));
+      if (next === TIMED_OUT)
+        return await stop(
+          isNetworkDrop('agent_timeout')
+            ? goOffline(writing)
+            : transitionOrThrow(writing, { type: 'fail', error: runError('agent_timeout') }),
+        );
+      if (next.done) break;
+      // The partial Report is dropped: it is written again once back online.
+      if (!network.isOnline()) return await stop(goOffline(writing));
+      // Text is arriving, so the retry the Run waited for is over; saved once,
+      // so the panel stops showing the wait.
+      if (writing.retry) {
+        writing = withoutRetry(writing);
+        await store.saveRun(writing);
+      }
+      report += next.value;
     }
-    const done = transitionOrThrow(draft, {
-      type: 'reportComplete',
-      report: draft.report,
-    });
-    await enqueueSave(done);
+    const done = transitionOrThrow(writing, { type: 'reportComplete', report });
+    await store.saveRun(done);
     return done;
   }
 
@@ -477,11 +460,13 @@ export function createRunEngine({
     starting = true;
     try {
       if (await store.getActiveRun()) throw alreadyActive();
+      const agent = await chosenAgent();
       const run: Run = {
         schemaVersion: RUN_SCHEMA_VERSION,
         id: crypto.randomUUID(),
         question,
         createdAt: clock.now(),
+        agent,
         status: 'running',
         steps: [],
       };
@@ -538,7 +523,7 @@ export function createRunEngine({
       // A `paused` Run continues once the browser is back online (checked on
       // the keep-alive alarm); the circuit breaker's count starts afresh.
       if (run?.status === 'paused' && network.isOnline() && !control.requested) {
-        run = transitionOrThrow(run, { type: 'backOnline' });
+        run = transitionOrThrow(run, { type: 'backOnline', at: clock.now() });
         try {
           await store.saveRun(run);
         } catch (error) {
@@ -578,7 +563,7 @@ export function createRunEngine({
         if (await store.getActiveRun()) throw alreadyActive();
         const stopped = await store.getRun(runId);
         if (!stopped) throw new Error(`There is no Run ${runId} to resume`);
-        run = transitionOrThrow(stopped, { type: 'resume' });
+        run = transitionOrThrow(stopped, { type: 'resume', at: clock.now() });
         control = newInFlight();
         inFlight = control;
         try {
