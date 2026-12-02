@@ -104,7 +104,7 @@ export function SidePanel() {
       <header className="panel-header">
         <h1 ref={heading} tabIndex={-1} className="app-title">
           <Icon name="logo" />
-          Deep Research
+          Claude Research
         </h1>
         {view === "research" && (
           <div className="header-actions">

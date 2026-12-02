@@ -56,7 +56,7 @@ describe('ReportPage', () => {
 
     const report = await screen.findByRole('region', { name: 'Report' });
     expect(report.getAttribute('lang')).toBe('pl');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Deep Research');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Claude Research');
     const levels = (level: number) =>
       screen.getAllByRole('heading', { level }).map((heading) => heading.textContent);
     expect(levels(2)).toEqual(['Report', 'Sources']);
