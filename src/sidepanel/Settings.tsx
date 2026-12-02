@@ -1,0 +1,378 @@
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { removeApiKey, saveApiKey, looksLikeApiKey, useApiKeyStatus } from '../shared/apiKey';
+import {
+  DEFAULT_EXCLUDED_DOMAINS,
+  EXCLUDED_DOMAINS_KEY,
+  excludedDomainsOf,
+  isDomainList,
+  isLimits,
+  isMockScenario,
+  isMode,
+  isModel,
+  LIMIT_RANGES,
+  LIMITS_KEY,
+  limitsOf,
+  minutesToMs,
+  MOCK_SCENARIO_KEY,
+  MOCK_SCENARIO_NAMES,
+  mockScenarioOf,
+  mockScenarios,
+  MODE_KEY,
+  MODE_NAMES,
+  modeOf,
+  modes,
+  MODEL_KEY,
+  MODEL_NAMES,
+  modelOf,
+  models,
+  msToMinutes,
+  parseDomainLines,
+  UNAVAILABLE_MOCK_SCENARIOS,
+} from '../shared/settings';
+import { useStoredValue } from '../shared/useStoredValue';
+
+// Settings are not Runs, so the panel writes them itself; the service worker
+// reads them when a Run starts or continues. A choice applies from the next Run.
+function save(items: Record<string, unknown>, what: string) {
+  chrome.storage.local.set(items).catch((error: unknown) => console.error(`Could not save ${what}`, error));
+}
+
+export function Settings() {
+  const mode = modeOf(useStoredValue(MODE_KEY, isMode));
+  const headingId = useId();
+  const modeHintId = useId();
+  return (
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId}>Settings</h2>
+      <fieldset aria-describedby={modeHintId}>
+        <legend>Mode</legend>
+        {modes.map((option) => (
+          <label key={option}>
+            <input
+              type="radio"
+              name="mode"
+              value={option}
+              checked={mode === option}
+              onChange={() => save({ [MODE_KEY]: option }, 'the mode')}
+            />
+            {MODE_NAMES[option]}
+          </label>
+        ))}
+      </fieldset>
+      <p id={modeHintId}>
+        Mock mode plays a scripted Run. Own key mode uses your Anthropic API key for real research.
+      </p>
+      {mode === 'mock' ? <MockScenario /> : <OwnKeySettings />}
+      <LimitsForm />
+      <ExcludedDomainsForm />
+    </section>
+  );
+}
+
+function MockScenario() {
+  const scenario = mockScenarioOf(useStoredValue(MOCK_SCENARIO_KEY, isMockScenario));
+  const hintId = useId();
+  return (
+    <div>
+      <label htmlFor="mock-scenario">Mock scenario</label>
+      <select
+        id="mock-scenario"
+        value={scenario}
+        aria-describedby={hintId}
+        onChange={(event) => save({ [MOCK_SCENARIO_KEY]: event.target.value }, 'the Mock scenario')}
+      >
+        {mockScenarios.map((option) => {
+          const unavailable = UNAVAILABLE_MOCK_SCENARIOS.has(option);
+          return (
+            <option key={option} value={option} disabled={unavailable}>
+              {MOCK_SCENARIO_NAMES[option]}
+              {unavailable && ' (coming soon)'}
+            </option>
+          );
+        })}
+      </select>
+      <p id={hintId}>A new scenario applies from the next Run.</p>
+    </div>
+  );
+}
+
+function OwnKeySettings() {
+  const model = modelOf(useStoredValue(MODEL_KEY, isModel));
+  const modelHintId = useId();
+  return (
+    <div>
+      <ApiKeyForm />
+      <label htmlFor="model">Model</label>
+      <select
+        id="model"
+        value={model}
+        aria-describedby={modelHintId}
+        onChange={(event) => save({ [MODEL_KEY]: event.target.value }, 'the model')}
+      >
+        {models.map((option) => (
+          <option key={option} value={option}>
+            {MODEL_NAMES[option]}
+          </option>
+        ))}
+      </select>
+      <p id={modelHintId}>Sonnet 5.5 and Haiku 5.5 cost less than Opus 5.5, so they save money on your own key.</p>
+    </div>
+  );
+}
+
+// An input and the message that explains it when it is invalid, linked the way
+// assistive technology expects: aria-invalid on the input, aria-describedby to
+// the hint and the error.
+function Field({
+  id,
+  label,
+  hint,
+  error,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  error?: string;
+  children: (props: {
+    id: string;
+    'aria-invalid'?: true;
+    'aria-describedby'?: string;
+  }) => ReactNode;
+}) {
+  const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(' ') || undefined;
+  return (
+    <div>
+      <label htmlFor={id}>{label}</label>
+      {children({ id, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy })}
+      {hint && <p id={hintId}>{hint}</p>}
+      {error && (
+        <p id={errorId} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ApiKeyForm() {
+  const status = useApiKeyStatus();
+  const [key, setKey] = useState('');
+  const [remember, setRemember] = useState<boolean | undefined>(undefined);
+  const [error, setError] = useState<string>();
+  const remembered = remember ?? status?.remembered ?? false;
+  const fieldId = useId();
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = key.trim();
+    if (!looksLikeApiKey(trimmed)) {
+      setError('Enter an Anthropic API key. It starts with sk-ant-.');
+      return;
+    }
+    setError(undefined);
+    saveApiKey(trimmed, remembered)
+      .then(() => setKey(''))
+      .catch((failure: unknown) => {
+        console.error('Could not save the key', failure);
+        setError('The key could not be saved.');
+      });
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <Field
+        id={`${fieldId}-key`}
+        label="Anthropic API key"
+        hint={
+          status?.saved
+            ? 'A key is saved. Paste a new one to replace it.'
+            : 'The key stays on this device and is sent only to Anthropic.'
+        }
+        error={error}
+      >
+        {(props) => (
+          <input
+            {...props}
+            type="password"
+            autoComplete="off"
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+          />
+        )}
+      </Field>
+      <label>
+        <input
+          type="checkbox"
+          checked={remembered}
+          onChange={(event) => setRemember(event.target.checked)}
+        />
+        Remember key on this device
+      </label>
+      <p>Without this, the key is forgotten when you close the browser.</p>
+      <button type="submit">Save key</button>
+      {status?.saved && (
+        <button type="button" onClick={() => void removeApiKey()}>
+          Remove key
+        </button>
+      )}
+    </form>
+  );
+}
+
+function LimitsForm() {
+  const limits = limitsOf(useStoredValue(LIMITS_KEY, isLimits));
+  // Reset the draft when the stored limits change from elsewhere.
+  const [saved, setSaved] = useState(false);
+  return <LimitsFields key={JSON.stringify(limits)} limits={limits} saved={saved} setSaved={setSaved} />;
+}
+
+const LIMIT_FIELDS = [
+  { name: 'steps', label: 'Step limit', range: LIMIT_RANGES.maxSteps },
+  { name: 'pages', label: 'Page limit', range: LIMIT_RANGES.maxPages },
+  { name: 'minutes', label: 'Time limit (minutes)', range: LIMIT_RANGES.maxRunMinutes },
+] as const;
+type LimitFieldName = (typeof LIMIT_FIELDS)[number]['name'];
+
+function LimitsFields({
+  limits,
+  saved,
+  setSaved,
+}: {
+  limits: ReturnType<typeof limitsOf>;
+  saved: boolean;
+  setSaved: (saved: boolean) => void;
+}) {
+  const [draft, setDraft] = useState<Record<LimitFieldName, string>>({
+    steps: String(limits.maxSteps),
+    pages: String(limits.maxPages),
+    minutes: String(msToMinutes(limits.maxRunMs)),
+  });
+  const [errors, setErrors] = useState<Partial<Record<LimitFieldName, string>>>({});
+  const baseId = useId();
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const next: Partial<Record<LimitFieldName, string>> = {};
+    const numbers = {} as Record<LimitFieldName, number>;
+    for (const { name, label, range } of LIMIT_FIELDS) {
+      const text = draft[name].trim();
+      const value = Number(text);
+      numbers[name] = value;
+      if (!text || !Number.isInteger(value) || value < range.min || value > range.max) {
+        next[name] = `${label} must be a whole number from ${range.min} to ${range.max}.`;
+      }
+    }
+    setErrors(next);
+    setSaved(false);
+    if (Object.keys(next).length > 0) return;
+    chrome.storage.local
+      .set({
+        [LIMITS_KEY]: {
+          maxSteps: numbers.steps,
+          maxPages: numbers.pages,
+          maxRunMs: minutesToMs(numbers.minutes),
+        },
+      })
+      .then(() => setSaved(true))
+      .catch((error: unknown) => console.error('Could not save the limits', error));
+  };
+
+  return (
+    <form onSubmit={submit} aria-label="Limits">
+      <h3>Limits</h3>
+      {LIMIT_FIELDS.map(({ name, label, range }) => (
+        <Field
+          key={name}
+          id={`${baseId}-${name}`}
+          label={label}
+          hint={`${range.min} to ${range.max}`}
+          error={errors[name]}
+        >
+          {(props) => (
+            <input
+              {...props}
+              type="text"
+              inputMode="numeric"
+              value={draft[name]}
+              onChange={(event) => setDraft({ ...draft, [name]: event.target.value })}
+            />
+          )}
+        </Field>
+      ))}
+      <button type="submit">Save limits</button>
+      {saved && <p role="status">Limits saved. They apply from the next Run.</p>}
+    </form>
+  );
+}
+
+function ExcludedDomainsForm() {
+  const stored = excludedDomainsOf(useStoredValue(EXCLUDED_DOMAINS_KEY, isDomainList));
+  const [saved, setSaved] = useState(false);
+  return (
+    <ExcludedDomainsFields key={stored.join('\n')} domains={stored} saved={saved} setSaved={setSaved} />
+  );
+}
+
+function ExcludedDomainsFields({
+  domains,
+  saved,
+  setSaved,
+}: {
+  domains: readonly string[];
+  saved: boolean;
+  setSaved: (saved: boolean) => void;
+}) {
+  const [text, setText] = useState(domains.join('\n'));
+  const [error, setError] = useState<string>();
+  const fieldId = useId();
+
+  const store = (list: readonly string[]) =>
+    chrome.storage.local
+      .set({ [EXCLUDED_DOMAINS_KEY]: list })
+      .then(() => setSaved(true))
+      .catch((failure: unknown) => console.error('Could not save the Excluded domains', failure));
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setSaved(false);
+    const { domains: parsed, invalid } = parseDomainLines(text);
+    if (invalid.length > 0) {
+      setError(`These aren’t domains: ${invalid.join(', ')}. Use one domain per line, like example.com.`);
+      return;
+    }
+    setError(undefined);
+    void store(parsed);
+  };
+
+  return (
+    <form onSubmit={submit} aria-label="Excluded domains">
+      <h3>Excluded domains</h3>
+      <Field
+        id={fieldId}
+        label="Excluded domains"
+        hint="One domain per line. Pages from these sites, and their subdomains, are never opened in a tab where you are logged in."
+        error={error}
+      >
+        {(props) => (
+          <textarea {...props} rows={8} value={text} onChange={(event) => setText(event.target.value)} />
+        )}
+      </Field>
+      <button type="submit">Save domains</button>
+      <button
+        type="button"
+        onClick={() => {
+          setError(undefined);
+          setText(DEFAULT_EXCLUDED_DOMAINS.join('\n'));
+          setSaved(false);
+          void store(DEFAULT_EXCLUDED_DOMAINS);
+        }}
+      >
+        Reset to defaults
+      </button>
+      {saved && <p role="status">Excluded domains saved.</p>}
+    </form>
+  );
+}

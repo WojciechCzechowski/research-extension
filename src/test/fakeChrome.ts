@@ -15,6 +15,10 @@ export function installFakeChrome() {
     for (const listener of listeners) listener(changes, 'local');
   });
 
+  const session = createMemoryStorageArea((changes) => {
+    for (const listener of listeners) listener(changes, 'session');
+  });
+
   const fake = {
     runtime: {
       sendMessage: vi.fn(async (message: unknown) => {
@@ -23,6 +27,7 @@ export function installFakeChrome() {
     },
     storage: {
       local,
+      session,
       onChanged: {
         addListener: (listener: ChangeListener) => listeners.add(listener),
         removeListener: (listener: ChangeListener) => listeners.delete(listener),
@@ -31,5 +36,5 @@ export function installFakeChrome() {
   };
 
   vi.stubGlobal('chrome', fake);
-  return { storage: local, sentMessages };
+  return { storage: local, session, sentMessages };
 }

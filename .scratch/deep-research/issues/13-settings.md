@@ -4,12 +4,12 @@
 
 **Blocked by:** 06 (Write report now, Cancel, limits)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Mode switch between Mock mode (default) and own-key mode
-- [ ] The API key is stored in `chrome.storage.session` by default and in `chrome.storage.local` only when "Remember key on this device" is ticked; never `chrome.storage.sync`
-- [ ] Model picker: Opus 5.5 (default), Sonnet 5.5, Haiku 5.5, with a note that the cheaper models save money
-- [ ] Step, page and time limits are editable and used by the engine
-- [ ] Excluded domains list is editable, with defaults (mail, banking, the user's Google account)
-- [ ] Form errors are linked with `aria-invalid` and `aria-describedby`; all controls work by keyboard
-- [ ] Seam 2 tests for each setting and the key-storage rule; axe passes
+- [x] Mode switch between Mock mode (default) and own-key mode
+- [x] The API key is stored in `chrome.storage.session` by default and in `chrome.storage.local` only when "Remember key on this device" is ticked; never `chrome.storage.sync`
+- [x] Model picker: Opus 5.5 (default), Sonnet 5.5, Haiku 5.5, with a note that the cheaper models save money
+- [x] Step, page and time limits are editable and used by the engine
+- [x] Excluded domains list is editable, with defaults (mail, banking, the user's Google account)
+- [x] Form errors are linked with `aria-invalid` and `aria-describedby`; all controls work by keyboard
+- [x] Seam 2 tests for each setting and the key-storage rule; axe passes

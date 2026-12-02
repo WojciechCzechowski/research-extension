@@ -211,6 +211,24 @@ describe('Limits', () => {
     expect(seenBriefs[0]).toMatchObject({ stoppedAtLimit: 'steps' });
   });
 
+  it('reads the limits the user has set when research begins', async () => {
+    const { agent } = scriptedAgent([search(), search(), search()], ['Report']);
+    const store = inMemoryStore();
+    const engine = createRunEngine({
+      agent,
+      web: fakeWeb({ tidal: [RESULT] }, { [RESULT.url]: PAGE }),
+      store,
+      clock: testClock(),
+      network: onlineNetwork,
+      limits: async () => ({ ...DEFAULT_LIMITS, maxSteps: 1 }),
+    });
+
+    const run = await store.getRun(await engine.startRun(QUESTION));
+
+    expect(run).toMatchObject({ status: 'done', stoppedAtLimit: 'steps' });
+    expect(run?.steps).toHaveLength(1);
+  });
+
   it('moves to writing at the page limit', async () => {
     const { agent, seenBriefs } = scriptedAgent([search(), open(), open(), search()], ['Report']);
     const { engine, store } = setup(agent, { limits: { maxPages: 2 } });

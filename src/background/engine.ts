@@ -37,7 +37,8 @@ export type RunEngineDeps = {
   store: Store;
   clock: Clock;
   network: Network;
-  limits?: Limits;
+  // The limits the user has set, read when research begins or continues.
+  limits?: Limits | (() => Promise<Limits>);
 };
 
 // Runs the agent loop and is the only writer of Runs (ADR 0001, ADR 0007).
@@ -78,7 +79,7 @@ export function createRunEngine({
   web,
   store,
   clock,
-  limits = DEFAULT_LIMITS,
+  limits: limitsSource = DEFAULT_LIMITS,
 }: RunEngineDeps) {
   // The Run this engine is working on, if any. Only one Run is active at a time.
   let inFlight: InFlight | undefined;
@@ -137,7 +138,7 @@ export function createRunEngine({
     return undefined;
   }
 
-  function limitReached(run: Run): LimitKind | undefined {
+  function limitReached(run: Run, limits: Limits): LimitKind | undefined {
     if (run.steps.length >= limits.maxSteps) return 'steps';
     const pages = run.steps.filter((step) => step.action.name === 'open_page').length;
     if (pages >= limits.maxPages) return 'pages';
@@ -168,6 +169,7 @@ export function createRunEngine({
   }
 
   async function research(run: Run, control: InFlight): Promise<Run> {
+    const limits = typeof limitsSource === 'function' ? await limitsSource() : limitsSource;
     // A Step left pending when the service worker stopped is run again: every
     // Action only reads, so this is safe (ADR 0006).
     const last = run.steps.at(-1);
@@ -176,7 +178,7 @@ export function createRunEngine({
       if (control.requested && run.status === 'running') return finishEarly(run, control.requested);
     }
     while (run.status === 'running') {
-      const limit = limitReached(run);
+      const limit = limitReached(run, limits);
       if (limit) {
         run = stopResearching(run, limit);
         await store.saveRun(run);

@@ -1,5 +1,11 @@
 import { parseCommand } from '../shared/commands';
-import { MOCK_SCENARIO_KEY, mockScenarioOf, type MockScenario } from '../shared/settings';
+import {
+  LIMITS_KEY,
+  limitsOf,
+  MOCK_SCENARIO_KEY,
+  mockScenarioOf,
+  type MockScenario,
+} from '../shared/settings';
 import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
 import { createKeepAlive, KEEP_ALIVE_ALARM } from './keepAlive';
@@ -14,6 +20,11 @@ async function chosenMockScenario(): Promise<MockScenario> {
   return mockScenarioOf((await chrome.storage.local.get(MOCK_SCENARIO_KEY))[MOCK_SCENARIO_KEY]);
 }
 
+// The limits chosen in the settings, read each time research begins or continues.
+async function chosenLimits() {
+  return limitsOf((await chrome.storage.local.get(LIMITS_KEY))[LIMITS_KEY]);
+}
+
 const store = createStorageStore(chrome.storage.local);
 
 // Mock mode is the only mode until own-key mode arrives (tickets 13–15).
@@ -23,6 +34,7 @@ const engine = createRunEngine({
   store,
   clock: systemClock,
   network: { isOnline: () => navigator.onLine },
+  limits: chosenLimits,
 });
 
 // Open the side panel when the toolbar button is clicked.
