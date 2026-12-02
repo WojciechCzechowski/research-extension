@@ -70,18 +70,26 @@ export function SidePanel() {
   );
   const run = openedId === undefined ? latestRun : opened;
   // Once a Run is shown it leads, and the composer folds into a "New
-  // research" button (ticket 28). It stays open while the user has opened it
-  // or a half-typed question is waiting in it.
+  // research" button (ticket 28). `composing` is the user's choice: opened
+  // with New research, or folded with Back. Until they choose, the composer
+  // is open only while a half-typed question is waiting in it.
   const [question, setQuestion] = useQuestionDraft();
-  const [composing, setComposing] = useState(false);
-  const composerFolded = run !== undefined && !composing && question === "";
+  const [composing, setComposing] = useState<boolean>();
+  const composerFolded =
+    run !== undefined &&
+    (composing === false || (composing === undefined && question === ""));
+  // New research starts afresh: the composer the user opened takes the place
+  // of a Run that has ended (ticket 31). A composer open only because a
+  // question is waiting never hides a Run, so a Run that ends meanwhile does
+  // not vanish; nor does an active Run, with its progress and Cancel.
+  const runHidden = run !== undefined && composing === true && !runIsActive;
   // Commands are one-way, so the question stays in the field until its Run
   // appears: if the Run does not start, the user has not lost what they typed.
   const startSent = useRef(false);
   // A newly started Run is what the user wants to see.
   useEffect(() => {
     setOpenedId(undefined);
-    setComposing(false);
+    setComposing(undefined);
     if (startSent.current) {
       startSent.current = false;
       setQuestion("");
@@ -99,17 +107,23 @@ export function SidePanel() {
   // Where focus goes when the research view comes back: the header button
   // that opened the view, or the reopened Run's question.
   const focusOnReturn = useRef<"gear" | "history" | "run">(undefined);
-  // A reopened Run is read from storage after the view switches, so its
-  // question takes focus once it is shown.
+  // A reopened Run is read from storage after the view switches, and a Run
+  // comes back when the composer folds, so its question takes focus once it
+  // is shown.
   useEffect(() => {
     if (view !== "research" || !focusOnReturn.current) return;
     const target = focusOnReturn.current;
-    if (target === "run" && !run) return;
+    if (target === "run") {
+      const question = document.getElementById(RUN_QUESTION_ID);
+      if (!run || !question) return;
+      focusOnReturn.current = undefined;
+      question.focus();
+      return;
+    }
     focusOnReturn.current = undefined;
     if (target === "gear") gear.current?.focus();
-    else if (target === "history") historyButton.current?.focus();
-    else document.getElementById(RUN_QUESTION_ID)?.focus();
-  }, [view, run]);
+    else historyButton.current?.focus();
+  }, [view, run, runHidden]);
   const backToResearch = (focus: "gear" | "history" | "run") => {
     focusOnReturn.current = focus;
     setView("research");
@@ -171,13 +185,26 @@ export function SidePanel() {
             <ErrorBoundary fallback={<SectionFailed />}>
               <KeyProblemNotice />
             </ErrorBoundary>
+            {runHidden && (
+              <button
+                type="button"
+                className="button ghost back-to-latest"
+                onClick={() => {
+                  focusOnReturn.current = "run";
+                  setComposing(false);
+                }}
+              >
+                <Icon name="back" size={16} />
+                {run.status === "done" ? "Back to the report" : "Back to the Run"}
+              </button>
+            )}
             {!composerFolded && (
               <ErrorBoundary fallback={<SectionFailed />}>
                 <QuestionForm
                   question={question}
                   setQuestion={setQuestion}
                   runIsActive={runIsActive}
-                  focusOnOpen={composing}
+                  focusOnOpen={composing === true}
                   onStart={() => {
                     startSent.current = true;
                     // The composer folds once the new Run is shown; focus
@@ -187,7 +214,7 @@ export function SidePanel() {
                 />
               </ErrorBoundary>
             )}
-            {openedId !== undefined && (
+            {openedId !== undefined && !runHidden && (
               <button
                 type="button"
                 className="button ghost back-to-latest"
@@ -202,10 +229,10 @@ export function SidePanel() {
                 Back to the latest Run
               </button>
             )}
-            {openedId !== undefined && !run && (
+            {openedId !== undefined && !run && !runHidden && (
               <p className="notice danger">This run can't be displayed</p>
             )}
-            {run && (
+            {run && !runHidden && (
               <RunView
                 run={run}
                 runIsActive={runIsActive}
