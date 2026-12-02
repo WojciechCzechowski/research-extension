@@ -35,6 +35,9 @@ function readStep(n: number): Step {
   };
 }
 
+// The Settings view, apart from the panel-level alert for a Run failing meanwhile.
+const settingsRegion = () => screen.getByRole('region', { name: 'Settings' });
+
 const gear = () => screen.getByRole('button', { name: 'Settings' });
 const settingsHeading = () => screen.getByRole('heading', { name: 'Settings' });
 
@@ -95,6 +98,32 @@ describe('Settings view', () => {
     expect(screen.getByText('Researching…')).toBeTruthy();
   });
 
+  it('alerts when the Run fails while Settings is open, but not about a failure from before', async () => {
+    const { storage } = installFakeChrome();
+    await storage.set({ [runKey('r1')]: running([step(1)]), [RUN_INDEX_KEY]: ['r1'] });
+    render(<SidePanel />);
+    await screen.findByRole('log', { name: 'Steps' });
+    fireEvent.click(gear());
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe('');
+
+    await act(() =>
+      storage.set({
+        [runKey('r1')]: {
+          ...running([step(1)]),
+          status: 'failed',
+          stoppedIn: { phase: 'running' },
+          error: { code: 'auth_failed', retryable: false },
+        },
+      }),
+    );
+    expect(screen.getByRole('alert').textContent).toMatch(/API key was not accepted/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(gear());
+    expect(screen.getByRole('alert').textContent).toBe('');
+  });
+
   it('keeps the question being typed while Settings is open', async () => {
     installFakeChrome();
     render(<SidePanel />);
@@ -150,7 +179,7 @@ describe('Invalid key', () => {
 
     fireEvent.click(gear());
     const input = await screen.findByLabelText('Anthropic API key');
-    const alert = await screen.findByRole('alert');
+    const alert = await within(settingsRegion()).findByRole('alert');
     expect(alert.textContent).toMatch(/did not accept this key/);
     expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(alert.id);
   });

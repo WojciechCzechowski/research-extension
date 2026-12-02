@@ -21,6 +21,9 @@ function description(element: HTMLElement): string {
     .join(' ');
 }
 
+// The Settings view, apart from the panel-level alert for a Run failing meanwhile.
+const settingsRegion = () => screen.getByRole('region', { name: 'Settings' });
+
 const KEY = 'sk-ant-api03-abcdefghij';
 
 // Settings are their own view, opened from the gear button in the panel header.
@@ -114,7 +117,7 @@ describe('Settings: API key storage', () => {
     fireEvent.change(input, { target: { value: 'hello' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
 
-    const alert = await screen.findByRole('alert');
+    const alert = await within(settingsRegion()).findByRole('alert');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(alert.id);
     expect(await session.get(API_KEY_KEY)).toEqual({});
@@ -125,7 +128,7 @@ describe('Settings: API key storage', () => {
     await storage.set({ [KEY_PROBLEM_KEY]: 'rejected' });
 
     const input = screen.getByLabelText('Anthropic API key');
-    const alert = await screen.findByRole('alert');
+    const alert = await within(settingsRegion()).findByRole('alert');
     expect(alert.textContent).toMatch(/did not accept this key/);
     expect(alert.textContent).toMatch(/console\.anthropic\.com/);
     expect(input.getAttribute('aria-invalid')).toBe('true');
@@ -134,7 +137,7 @@ describe('Settings: API key storage', () => {
     fireEvent.change(input, { target: { value: KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
 
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(within(settingsRegion()).queryByRole('alert')).toBeNull());
     expect(await storage.get(KEY_PROBLEM_KEY)).toEqual({});
   });
 
@@ -142,7 +145,7 @@ describe('Settings: API key storage', () => {
     const { storage } = await ownKeyMode();
     await storage.set({ [KEY_PROBLEM_KEY]: 'missing' });
 
-    expect((await screen.findByRole('alert')).textContent).toMatch(/No API key is saved/);
+    expect((await within(settingsRegion()).findByRole('alert')).textContent).toMatch(/No API key is saved/);
   });
 
   it('does not show the key anywhere', async () => {
@@ -311,7 +314,7 @@ describe('Settings: accessibility', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     fireEvent.change(screen.getByLabelText('Step limit'), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
-    await screen.findAllByRole('alert');
+    await within(settingsRegion()).findAllByRole('alert');
     await check();
   });
 

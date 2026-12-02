@@ -19,7 +19,11 @@ import {
   type StepFailureCode,
   type Step,
 } from "../shared/run";
-import { isKeyProblem, KEY_PROBLEM_KEY, type KeyProblem } from "../shared/apiKey";
+import {
+  isKeyProblem,
+  KEY_PROBLEM_KEY,
+  KEY_PROBLEM_NOTICES,
+} from "../shared/apiKey";
 import {
   isLimits,
   isMockScenario,
@@ -69,10 +73,10 @@ export function SidePanel() {
   // (ticket 21). A Run keeps going either way: it lives in the service worker.
   const [view, setView] = useState<"research" | "settings">("research");
   const gear = useRef<HTMLButtonElement>(null);
-  const closingSettings = useRef(false);
+  const returnFocusToGear = useRef(false);
   useEffect(() => {
-    if (view !== "research" || !closingSettings.current) return;
-    closingSettings.current = false;
+    if (view !== "research" || !returnFocusToGear.current) return;
+    returnFocusToGear.current = false;
     gear.current?.focus();
   }, [view]);
 
@@ -95,10 +99,11 @@ export function SidePanel() {
         )}
       </header>
       <StatusAnnouncer run={latestRun} />
+      {view === "settings" && <FailureWhileAway run={latestRun} />}
       {view === "settings" ? (
         <SettingsView
           onBack={() => {
-            closingSettings.current = true;
+            returnFocusToGear.current = true;
             setView("research");
           }}
         />
@@ -107,6 +112,8 @@ export function SidePanel() {
           <ErrorBoundary fallback={<SectionFailed />}>
             <NextRunSummary />
             <KeyProblemNotice />
+          </ErrorBoundary>
+          <ErrorBoundary fallback={<SectionFailed />}>
             <QuestionForm runIsActive={runIsActive} />
           </ErrorBoundary>
           {openedId !== undefined && (
@@ -133,6 +140,21 @@ export function SidePanel() {
   );
 }
 
+// The Run's own alert is not rendered while Settings is open, so a Run that
+// fails meanwhile is announced here. The region is present before its text,
+// so screen readers announce it; a failure from before Settings was opened
+// was already announced and is not repeated.
+function FailureWhileAway({ run }: { run: Run | undefined }) {
+  const [failedBefore] = useState(() => run?.status === "failed" && run.id);
+  const failure =
+    run?.status === "failed" && run.id !== failedBefore ? run : undefined;
+  return (
+    <div role="alert">
+      {failure && <p>{RUN_FAILURE_MESSAGES[failure.error.code]}</p>}
+    </div>
+  );
+}
+
 // What the next Run will use, so the user need not open Settings to check.
 function NextRunSummary() {
   const mode = modeOf(useStoredValue(MODE_KEY, isMode));
@@ -148,11 +170,6 @@ function NextRunSummary() {
     <p className="hint">{`Next Run: ${MODE_NAMES[mode]}, ${detail}`}</p>
   );
 }
-
-const KEY_PROBLEM_NOTICES: Record<KeyProblem, string> = {
-  missing: "No API key is saved. Open Settings to add one.",
-  rejected: "Anthropic did not accept your API key. Open Settings to fix it.",
-};
 
 // The key problem itself is explained next to the key field in Settings; here
 // the research view only points there.

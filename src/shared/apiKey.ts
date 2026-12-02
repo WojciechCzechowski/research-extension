@@ -25,6 +25,13 @@ export const KEY_PROBLEM_MESSAGES: Record<KeyProblem, string> = {
     'Anthropic did not accept this key. It may be mistyped, revoked, or lack access to the chosen model. Copy a valid key from console.anthropic.com (API keys), save it here, then start a new Run.',
 };
 
+// What the research view says when a Run found a key problem; the details
+// are shown next to the key field in Settings.
+export const KEY_PROBLEM_NOTICES: Record<KeyProblem, string> = {
+  missing: 'No API key is saved. Open Settings to add one.',
+  rejected: 'Anthropic did not accept your API key. Open Settings to fix it.',
+};
+
 // The subset of a storage area this module uses, so tests can pass in-memory ones.
 export type KeyArea = {
   get(key: string): Promise<Record<string, unknown>>;
