@@ -1,3 +1,83 @@
+/* Base styles shared by the panel and the full-report page.
+   System colours (Canvas, CanvasText, LinkText) follow light and dark mode and
+   keep AA contrast in both; nothing here picks its own colours. */
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  background: Canvas;
+  color: CanvasText;
+}
+
+/* Reflows in a ~360px panel at 200% zoom: no fixed widths, and long URLs and
+   words wrap instead of scrolling sideways. */
+main {
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.5rem;
+  font: inherit;
+}
+
+/* Targets at least 24×24px (WCAG 2.5.8). Radios and checkboxes are smaller but
+   spaced so a 24px circle around each touches nothing else. */
+button {
+  min-width: 24px;
+  min-height: 24px;
+  font: inherit;
+}
+
+input[type='radio'],
+input[type='checkbox'] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.1875rem;
+}
+
+/* A visible focus ring, in the text colour so it contrasts in both modes. */
+:focus-visible {
+  outline: 2px solid CanvasText;
+  outline-offset: 2px;
+}
+
+.hint {
+  margin-block: 0.25rem;
+  font-size: 0.875rem;
+}
+
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* No spinners, typing or smooth scrolling for users who asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* A Citation and its preview. The preview touches the link, with no gap, so
    the pointer can move onto it without it closing (WCAG 1.4.13). */
 .citation {

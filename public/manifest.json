@@ -7,6 +7,15 @@
   "action": {
     "default_title": "Open Deep Research"
   },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+D",
+        "mac": "Alt+Shift+D"
+      },
+      "description": "Open Deep Research"
+    }
+  },
   "side_panel": {
     "default_path": "src/sidepanel/index.html"
   },

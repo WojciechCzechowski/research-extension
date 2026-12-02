@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { sendCommand } from "../shared/commands";
 import { LIMIT_NAMES, SLOW_STEP_MS } from "../shared/limits";
 import {
@@ -19,6 +26,8 @@ import { ErrorBoundary, SectionFailed } from "./ErrorBoundary";
 import { History } from "./History";
 import { Report } from "./Report";
 import { Settings } from "./Settings";
+import { StatusAnnouncer } from "./StatusAnnouncer";
+import { useQuestionDraft } from "./questionDraft";
 
 // The side panel is a view of storage (ADR 0007): it sends one-way commands
 // and renders the latest Run as the service worker saves it.
@@ -45,6 +54,7 @@ export function SidePanel() {
       <h1 ref={heading} tabIndex={-1}>
         Deep Research
       </h1>
+      <StatusAnnouncer run={latestRun} />
       <ErrorBoundary fallback={<SectionFailed />}>
         <QuestionForm runIsActive={runIsActive} />
       </ErrorBoundary>
@@ -72,14 +82,23 @@ export function SidePanel() {
 }
 
 function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useQuestionDraft();
   const trimmed = question.trim();
   const reasonId = useId();
+  const hintId = useId();
 
   const start = (event: FormEvent) => {
     event.preventDefault();
     if (!trimmed || runIsActive) return;
     sendCommand({ type: "start", question: trimmed });
+  };
+
+  // Cmd/Ctrl+Enter starts the Run from the question field; Enter alone is a
+  // new line.
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    start(event);
   };
 
   return (
@@ -89,11 +108,17 @@ function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
         id="question"
         value={question}
         onChange={(event) => setQuestion(event.target.value)}
+        onKeyDown={onKeyDown}
+        aria-describedby={hintId}
       />
+      <p id={hintId} className="hint">
+        Press Ctrl+Enter (⌘+Enter on a Mac) to start.
+      </p>
       <button
         type="submit"
         disabled={!trimmed || runIsActive}
         aria-describedby={runIsActive ? reasonId : undefined}
+        aria-keyshortcuts="Control+Enter Meta+Enter"
       >
         Start
       </button>
@@ -118,10 +143,22 @@ const statusText: Record<Run["status"], string> = {
 };
 
 function RunView({ run, runIsActive }: { run: Run; runIsActive: boolean }) {
+  const reportId = useId();
+  const hasReport = run.status === "writing" || run.status === "done";
   return (
     <section aria-labelledby="run-question">
       <h2 id="run-question">{run.question}</h2>
       <p>{statusText[run.status]}</p>
+      {/* Focus is never moved for the user; this lets them go when they choose
+          (ADR 0011). */}
+      {hasReport && (
+        <button
+          type="button"
+          onClick={() => document.getElementById(reportId)?.focus()}
+        >
+          Go to report
+        </button>
+      )}
       {/* Always present, so screen readers announce the message when it is
           added; an alert inserted with its text already in it is often missed. */}
       <div role="alert">
@@ -157,9 +194,7 @@ function RunView({ run, runIsActive }: { run: Run; runIsActive: boolean }) {
           </a>
         </p>
       )}
-      {(run.status === "writing" || run.status === "done") && (
-        <Report run={run} />
-      )}
+      {hasReport && <Report run={run} id={reportId} />}
     </section>
   );
 }
@@ -239,20 +274,24 @@ function StepList({ run }: { run: Run }) {
           <SlowStepMessage run={run} />
         </>
       )}
-      <ol aria-label="Steps">
-        {run.steps.map((step, index) => (
-          <li key={index}>
-            <p>{stepLabel(step)}</p>
-            {step.status === "failed" && (
-              <p>
-                <span aria-hidden="true">✕ </span>
-                {failureText[step.failure.code]}
-              </p>
-            )}
-            <StepNote note={run.steps[index + 1]?.action.notes} />
-          </li>
-        ))}
-      </ol>
+      {/* A log, so it reads as one, but not live: progress is announced by the
+          status region instead of every Step and Note (ADR 0011). */}
+      <div role="log" aria-live="off" aria-label="Steps">
+        <ol>
+          {run.steps.map((step, index) => (
+            <li key={index}>
+              <p>{stepLabel(step)}</p>
+              {step.status === "failed" && (
+                <p>
+                  <span aria-hidden="true">✕ </span>
+                  {failureText[step.failure.code]}
+                </p>
+              )}
+              <StepNote note={run.steps[index + 1]?.action.notes} />
+            </li>
+          ))}
+        </ol>
+      </div>
     </>
   );
 }
