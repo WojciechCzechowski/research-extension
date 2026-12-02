@@ -2,7 +2,7 @@
 
 A Manifest V3 extension that researches a question on the web and writes a report with cited sources. It runs in Chrome's side panel, with no account and no server: try it in Mock mode in under a minute, or with your own Anthropic API key.
 
-It is a design study. It shows, end to end, how I would design an agent-style research feature in a browser: the agent loop, the contract between the part that decides and the part that acts, the lifecycle of a research run, and what happens when things fail. The words in **bold** are defined in [GLOSSARY.md](GLOSSARY.md); what it does is in [SPEC.md](SPEC.md), and why it is built this way is in [docs/adr/](docs/adr/).
+I built it to understand, end to end, how an agent-style research feature works in a browser: the agent loop, what the agent's responses look like, the lifecycle of a research run, and what happens when things fail. The words in **bold** are defined in [GLOSSARY.md](GLOSSARY.md); what it does is in [SPEC.md](SPEC.md), and why it is built this way is in [docs/adr/](docs/adr/).
 
 - [The overall picture](#the-overall-picture)
 - [Quick start](#quick-start)
