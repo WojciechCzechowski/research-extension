@@ -202,13 +202,16 @@ describe('SidePanel', () => {
       expect(screen.queryByRole('button', { name: 'New research' })).toBeNull();
     });
 
-    it('clears the question and its saved draft on Start', async () => {
-      const { session } = installFakeChrome();
+    it('keeps the question until its Run starts, then clears it and its saved draft', async () => {
+      const { storage, session } = installFakeChrome();
       render(<SidePanel />);
 
       askQuestion(QUESTION);
+      // Commands are one-way: until the Run appears, the start may have failed.
+      expect(screen.getByRole('textbox', { name: 'Research question' })).toHaveProperty('value', QUESTION);
 
-      expect(screen.getByRole('textbox', { name: 'Research question' })).toHaveProperty('value', '');
+      await storeRun(storage, runningRun([]));
+      await screen.findByRole('button', { name: 'New research' });
       await waitFor(async () =>
         expect((await session.get(QUESTION_DRAFT_KEY))[QUESTION_DRAFT_KEY]).toBe(''),
       );

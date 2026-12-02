@@ -311,3 +311,52 @@ describe('Service-worker start', () => {
     await expect.poll(async () => (await store.getRun(run.id))?.status).toBe('done');
   });
 });
+
+// Waking the service worker checks for a Run to continue. A Start that arrives
+// in that moment (often the very message that woke it) must not be refused as
+// if a Run were active.
+describe('Start while the service worker checks for a Run to continue', () => {
+  // A Store whose reads of the active Run wait until released.
+  function slowActiveRunStore(inner: Store = inMemoryStore()) {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const store: Store = {
+      ...inner,
+      getActiveRun: async () => {
+        await released;
+        return inner.getActiveRun();
+      },
+    };
+    return { store, release };
+  }
+
+  it('starts the Run once the check finds nothing to continue', async () => {
+    const { store, release } = slowActiveRunStore();
+    const { agent } = scriptedAgent([search, finish], REPORT);
+    const engine = engineOn(store, agent);
+
+    const woke = engine.continueActiveRun();
+    const started = engine.startRun(QUESTION);
+    release();
+
+    await woke;
+    const id = await started;
+    expect(await store.getRun(id)).toMatchObject({ status: 'done', report: REPORT.join('') });
+  });
+
+  it('still refuses a Start when the check finds a Run to continue', async () => {
+    const { store: inner } = await runStoppedPartWay(
+      scriptedAgent([search, open, finish], REPORT).agent,
+      webStoppingOnPage,
+    );
+    const { store, release } = slowActiveRunStore(inner);
+    const engine = engineOn(store, scriptedAgent([open, finish], REPORT).agent);
+
+    const woke = engine.continueActiveRun();
+    const started = engine.startRun('Another question');
+    release();
+
+    await expect(started).rejects.toThrow('already active');
+    await woke;
+  });
+});
