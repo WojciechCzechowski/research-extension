@@ -1,6 +1,8 @@
 import { parseCommand } from '../shared/commands';
 import {
   LIMITS_KEY,
+  MODE_KEY,
+  modeOf,
   limitsOf,
   MOCK_SCENARIO_KEY,
   mockScenarioOf,
@@ -15,6 +17,9 @@ import { createMockWeb } from './mock/mockWeb';
 import { recoverOnStart } from './recovery';
 import { createStorageStore } from './store';
 import { systemClock } from './systemClock';
+import { offscreenParser } from './web/offscreenParser';
+import { createRealWeb } from './web/realWeb';
+import type { Web } from './interfaces';
 
 // The Mock scenario chosen in the settings; the Happy path until one is chosen.
 async function chosenMockScenario(): Promise<MockScenario> {
@@ -25,6 +30,17 @@ async function chosenMockScenario(): Promise<MockScenario> {
 async function chosenLimits() {
   return limitsOf((await chrome.storage.local.get(LIMITS_KEY))[LIMITS_KEY]);
 }
+
+// The real web in own-key mode, the fake one otherwise; chosen at each call.
+const mockWeb = createMockWeb(systemClock);
+const realWeb = createRealWeb(offscreenParser);
+async function chosenWeb(): Promise<Web> {
+  return modeOf((await chrome.storage.local.get(MODE_KEY))[MODE_KEY]) === 'ownKey' ? realWeb : mockWeb;
+}
+const web: Web = {
+  search: async (query) => (await chosenWeb()).search(query),
+  readPage: async (url) => (await chosenWeb()).readPage(url),
+};
 
 const panel = createPanelPresence(chrome.runtime);
 
@@ -62,10 +78,10 @@ chrome.notifications.onClicked.addListener((id) => {
   )?.catch((error: unknown) => console.error('Could not open the side panel', error));
 });
 
-// Mock mode is the only mode until own-key mode arrives (tickets 13–15).
+// The Agent is still the mock one until ticket 14; own-key mode already uses the real web.
 const engine = createRunEngine({
   agent: createMockAgent(systemClock, chosenMockScenario),
-  web: createMockWeb(systemClock),
+  web,
   store,
   clock: systemClock,
   network: { isOnline: () => navigator.onLine },
