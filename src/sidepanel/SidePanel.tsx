@@ -5,6 +5,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { sendCommand } from "../shared/commands";
 import { LIMIT_NAMES, SLOW_STEP_MS } from "../shared/limits";
@@ -576,15 +577,31 @@ function SlowStepMessage({ run }: { run: Run }) {
   );
 }
 
-function stepLabel(step: Step): string {
+function stepLabel(step: Step): ReactNode {
   switch (step.action.name) {
     case "search":
       return `Searching: ${step.action.query}`;
     case "open_page": {
-      // The page's title is only known once it has been read.
-      return `Reading: ${pageOf(step)?.title ?? step.action.url}`;
+      // The page's title is only known once it has been read; until then the
+      // URL is shown.
+      const title = pageOf(step)?.title;
+      if (title !== undefined) return `Reading: ${title}`;
+      return (
+        <>
+          {"Reading: "}
+          <span className="step-url">{withUrlBreaks(step.action.url)}</span>
+        </>
+      );
     }
     case "finish":
       return "Finished researching";
   }
+}
+
+// Lets a URL wrap after the characters that end its parts (/, ?, &, #, =)
+// rather than mid-word. <wbr> adds break points without changing the text.
+function withUrlBreaks(url: string): ReactNode[] {
+  return url
+    .split(/(?<=[/?&#=])/)
+    .flatMap((part, index) => (index === 0 ? [part] : [<wbr key={index} />, part]));
 }
