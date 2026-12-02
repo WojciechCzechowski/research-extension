@@ -172,8 +172,8 @@ describe('Go to report', () => {
     const { storage } = installFakeChrome();
     await save(storage, running([searchStep]));
     await openPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'New research' }));
     const question = screen.getByRole('textbox', { name: 'Research question' });
-    question.focus();
 
     await save(storage, done([readStep(1), finishStep]));
     const report = await screen.findByRole('region', { name: 'Report' });
