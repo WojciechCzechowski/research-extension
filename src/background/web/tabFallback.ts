@@ -30,11 +30,12 @@ export interface TabFallbackBrowser {
     query(info: { title: string }): Promise<Array<{ id: number }>>;
   };
   scripting: {
+    // Runs one self-contained function in the tab; its result crosses back unchecked.
     executeScript(injection: {
       target: { tabId: number };
-      func: (minChars: number, maxChars: number, waitMs: number) => Promise<Page | undefined>;
-      args: [number, number, number];
-    }): Promise<Array<{ result?: Page | undefined }>>;
+      func: (...args: any[]) => unknown;
+      args?: unknown[];
+    }): Promise<Array<{ result?: unknown }>>;
   };
   // Where the group's id is kept, so the group can be found again after the
   // service worker restarts (chrome.storage.session).
@@ -114,17 +115,18 @@ export function createTabFallback(
     return { done, stop: () => listener && browser.tabs.onUpdated.removeListener(listener) };
   }
 
-  async function renderIn(tabId: number, load: { done: Promise<Tab> }): Promise<Page | undefined> {
+  // Runs `read` once the tab has loaded. Fails with `page_blocked` when the tab
+  // ended up on an Excluded domain or the browser would not run a script there.
+  async function readIn<T>(
+    tabId: number,
+    load: { done: Promise<Tab> },
+    read: (tabId: number) => Promise<T>,
+  ): Promise<T> {
     try {
       const tab = await load.done;
       // A redirect may have led to an Excluded domain, where the user is logged in.
       if (!tab.url || isExcludedUrl(tab.url, await excludedDomains())) throw new WebFailure('page_blocked');
-      const [injection] = await browser.scripting.executeScript({
-        target: { tabId },
-        func: readLiveDom,
-        args: [MIN_PAGE_CHARS, MAX_LIVE_CHARS, RENDER_WAIT_MS],
-      });
-      return injection?.result;
+      return await read(tabId);
     } catch (error) {
       if (error instanceof WebFailure) throw error;
       // The browser would not run a script there (an error page, a PDF viewer).
@@ -132,32 +134,47 @@ export function createTabFallback(
     }
   }
 
+  // Opens `url` in an inactive tab in the group, reads it with `read` once it
+  // has loaded, and always closes the tab: on success, failure or timeout.
+  async function inTab<T>(url: string, read: (tabId: number) => Promise<T>): Promise<T> {
+    if (!/^https?:\/\//i.test(url) || isExcludedUrl(url, await excludedDomains())) {
+      throw new WebFailure('page_blocked');
+    }
+    const tab = await browser.tabs.create({ url, active: false });
+    const tabId = tab.id;
+    if (tabId === undefined) throw new WebFailure('page_blocked');
+    const timer = clock.startTimer(TIMEOUTS.tabMs);
+    // Listening ends with this call, even when the timeout wins or the tab is closed.
+    const load = loaded(tabId);
+    load.done.catch(() => undefined);
+    try {
+      const work = openInGroup(tabId).then(() => readIn(tabId, load, read));
+      const outcome = await Promise.race([
+        work.then((value) => ({ value })),
+        timer.expired.then(() => 'timeout' as const),
+      ]);
+      if (outcome === 'timeout') {
+        void work.catch(() => undefined);
+        throw new WebFailure('page_timeout');
+      }
+      return outcome.value;
+    } finally {
+      timer.cancel();
+      load.stop();
+      await browser.tabs.remove(tabId).catch(() => undefined);
+    }
+  }
+
   return {
-    async render(url) {
-      if (!/^https?:\/\//i.test(url) || isExcludedUrl(url, await excludedDomains())) {
-        throw new WebFailure('page_blocked');
-      }
-      const tab = await browser.tabs.create({ url, active: false });
-      const tabId = tab.id;
-      if (tabId === undefined) throw new WebFailure('page_blocked');
-      const timer = clock.startTimer(TIMEOUTS.tabMs);
-      // Listening ends with this call, even when the timeout wins or the tab is closed.
-      const load = loaded(tabId);
-      load.done.catch(() => undefined);
-      try {
-        const work = openInGroup(tabId).then(() => renderIn(tabId, load));
-        const page = await Promise.race([work, timer.expired.then(() => 'timeout' as const)]);
-        if (page === 'timeout') {
-          void work.catch(() => undefined);
-          throw new WebFailure('page_timeout');
-        }
-        return page;
-      } finally {
-        timer.cancel();
-        load.stop();
-        await browser.tabs.remove(tabId).catch(() => undefined);
-      }
-    },
+    render: (url) =>
+      inTab(url, async (tabId) => {
+        const [injection] = await browser.scripting.executeScript({
+          target: { tabId },
+          func: readLiveDom,
+          args: [MIN_PAGE_CHARS, MAX_LIVE_CHARS, RENDER_WAIT_MS],
+        });
+        return injection?.result as Page | undefined;
+      }),
 
     // Whatever the Run's final status, nothing of the group stays behind.
     async removeGroup() {
