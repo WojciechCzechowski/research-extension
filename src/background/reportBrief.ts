@@ -7,6 +7,7 @@ import type { ReportBrief } from './interfaces';
 // every Note, and each Source's text cut to a fixed length.
 export function reportBriefOf(run: RunOf<'writing'>): ReportBrief {
   return {
+    runId: run.id,
     question: run.question,
     language: run.language,
     ...(run.stoppedAtLimit && { stoppedAtLimit: run.stoppedAtLimit }),

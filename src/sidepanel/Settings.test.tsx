@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
-import { API_KEY_KEY, loadApiKey } from '../shared/apiKey';
+import { API_KEY_KEY, KEY_PROBLEM_KEY, loadApiKey } from '../shared/apiKey';
 import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run } from '../shared/run';
 import {
   DEFAULT_EXCLUDED_DOMAINS,
@@ -111,6 +111,31 @@ describe('Settings: API key storage', () => {
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(alert.id);
     expect(await session.get(API_KEY_KEY)).toEqual({});
+  });
+
+  it('says next to the key field when a Run found the key rejected, until a new key is saved', async () => {
+    const { storage } = await ownKeyMode();
+    await storage.set({ [KEY_PROBLEM_KEY]: 'rejected' });
+
+    const input = screen.getByLabelText('Anthropic API key');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/did not accept this key/);
+    expect(alert.textContent).toMatch(/console\.anthropic\.com/);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(description(input)).toContain(alert.textContent ?? '');
+
+    fireEvent.change(input, { target: { value: KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(await storage.get(KEY_PROBLEM_KEY)).toEqual({});
+  });
+
+  it('says when a Run needed a key and none was saved', async () => {
+    const { storage } = await ownKeyMode();
+    await storage.set({ [KEY_PROBLEM_KEY]: 'missing' });
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/No API key is saved/);
   });
 
   it('does not show the key anywhere', async () => {

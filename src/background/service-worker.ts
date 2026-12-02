@@ -1,19 +1,24 @@
+import { loadApiKey, reportKeyProblem } from '../shared/apiKey';
 import { parseCommand } from '../shared/commands';
 import {
   LIMITS_KEY,
-  MODE_KEY,
-  modeOf,
   limitsOf,
   MOCK_SCENARIO_KEY,
+  MODE_KEY,
+  MODEL_KEY,
   mockScenarioOf,
+  modelOf,
+  modeOf,
   type MockScenario,
 } from '../shared/settings';
+import { createByokAgent } from './byok/byokAgent';
 import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
 import { createPanelPresence, withFinishNotification } from './finishNotification';
 import { createKeepAlive, KEEP_ALIVE_ALARM } from './keepAlive';
 import { createMockAgent } from './mock/mockAgent';
 import { createMockWeb } from './mock/mockWeb';
+import { createModeAgent } from './modeAgent';
 import { recoverOnStart } from './recovery';
 import { createStorageStore } from './store';
 import { systemClock } from './systemClock';
@@ -78,9 +83,23 @@ chrome.notifications.onClicked.addListener((id) => {
   )?.catch((error: unknown) => console.error('Could not open the side panel', error));
 });
 
-// The Agent is still the mock one until ticket 14; own-key mode already uses the real web.
+// The Agent of the chosen mode: scripted in Mock mode, the model with an own key.
+const agent = createModeAgent(
+  {
+    mock: createMockAgent(systemClock, chosenMockScenario),
+    ownKey: createByokAgent({
+      settings: async () => ({
+        apiKey: await loadApiKey(),
+        model: modelOf((await chrome.storage.local.get(MODEL_KEY))[MODEL_KEY]),
+      }),
+      reportKeyProblem,
+    }),
+  },
+  async () => modeOf((await chrome.storage.local.get(MODE_KEY))[MODE_KEY]),
+);
+
 const engine = createRunEngine({
-  agent: createMockAgent(systemClock, chosenMockScenario),
+  agent,
   web,
   store,
   clock: systemClock,

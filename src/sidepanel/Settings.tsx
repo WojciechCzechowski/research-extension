@@ -1,5 +1,13 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { removeApiKey, saveApiKey, looksLikeApiKey, useApiKeyStatus } from '../shared/apiKey';
+import {
+  isKeyProblem,
+  KEY_PROBLEM_KEY,
+  KEY_PROBLEM_MESSAGES,
+  looksLikeApiKey,
+  removeApiKey,
+  saveApiKey,
+  useApiKeyStatus,
+} from '../shared/apiKey';
 import {
   DEFAULT_EXCLUDED_DOMAINS,
   EXCLUDED_DOMAINS_KEY,
@@ -162,6 +170,8 @@ function ApiKeyForm() {
   const [key, setKey] = useState('');
   const [remember, setRemember] = useState<boolean | undefined>(undefined);
   const [error, setError] = useState<string>();
+  // A Run that failed because of the key says why here, next to the field.
+  const problem = useStoredValue(KEY_PROBLEM_KEY, isKeyProblem);
   const remembered = remember ?? status?.remembered ?? false;
   const fieldId = useId();
 
@@ -191,7 +201,7 @@ function ApiKeyForm() {
             ? 'A key is saved. Paste a new one to replace it.'
             : 'The key stays on this device and is sent only to Anthropic.'
         }
-        error={error}
+        error={error ?? (problem && KEY_PROBLEM_MESSAGES[problem])}
       >
         {(props) => (
           <input

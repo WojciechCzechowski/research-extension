@@ -31,6 +31,10 @@ export const MAX_FAILED_STEPS_IN_A_ROW = 3;
 // How long a Step may run before the panel says it is taking longer than usual.
 export const SLOW_STEP_MS = 20_000;
 
+// How much of the latest page's text the Agent is shown when it decides: a
+// safety limit, not a summary (ADR 0005). Longer pages are cut here.
+export const AGENT_PAGE_CHARS = 40_000;
+
 // How much of each Source's text the Agent is given to write the Report from.
 export const REPORT_EXCERPT_CHARS = 4_000;
 

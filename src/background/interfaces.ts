@@ -20,7 +20,7 @@ export interface Agent {
 // the engine times calls out itself (`agent_timeout`).
 export type AgentFailureCode = Extract<
   RunFailureCode,
-  'rate_limited' | 'connection_error' | 'auth_failed' | 'refused'
+  'rate_limited' | 'connection_error' | 'auth_failed' | 'refused' | 'request_rejected'
 >;
 
 // What `Agent` rejects with when the model's service fails a call. A rate
@@ -49,6 +49,8 @@ export class InvalidAgentReply extends Error {
 // What the Report is written from: all Notes plus capped excerpts of the
 // Sources (ADR 0005), in the language `finish` chose.
 export type ReportBrief = {
+  // The Run the Report is for, so an Agent can keep per-Run choices (mode, model).
+  runId: string;
   question: string;
   language: string;
   // Set when the research ended at a limit; the Report must say so.
