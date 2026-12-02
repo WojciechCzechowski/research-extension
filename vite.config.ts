@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 // Plain multi-entry build, no extension plugin (SPEC.md, "Platform and stack").
 // Each entry is a page or script that the manifest points at. The service worker
 // needs a stable file name because public/manifest.json refers to it.
-// Later tickets add the offscreen document and the full-report page here.
+// Later tickets add the offscreen document here.
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   build: {
@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => ({
     rolldownOptions: {
       input: {
         sidepanel: 'src/sidepanel/index.html',
+        report: 'src/report/index.html',
         'service-worker': 'src/background/service-worker.ts',
       },
       output: {
