@@ -191,6 +191,33 @@ describe('SidePanel', () => {
       expect(field).toHaveProperty('value', '');
     });
 
+    it('takes the place of the ended Run, and Back brings the Run back with focus on its question', async () => {
+      const { storage } = installFakeChrome();
+      await finishedRun(storage);
+      render(<SidePanel />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'New research' }));
+
+      expect(screen.queryByRole('heading', { name: QUESTION })).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Report' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to the report' }));
+
+      expect(screen.queryByRole('textbox', { name: 'Research question' })).toBeNull();
+      expect(screen.getByRole('region', { name: 'Report' })).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: QUESTION }));
+    });
+
+    it('offers "Back to the Run" for an ended Run with no Report', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, { ...runningRun([searchStep]), status: 'cancelled' });
+      render(<SidePanel />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'New research' }));
+
+      expect(screen.getByRole('button', { name: 'Back to the Run' })).toBeTruthy();
+    });
+
     it('stays open when a half-typed question is waiting', async () => {
       const { storage, session } = installFakeChrome();
       await finishedRun(storage);
