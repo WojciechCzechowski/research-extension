@@ -20,6 +20,7 @@ import {
   mockScenarios,
   UNAVAILABLE_MOCK_SCENARIOS,
 } from '../shared/settings';
+import { RUN_FAILURE_MESSAGES, retryMessage } from '../shared/runErrors';
 import { useStoredValue } from '../shared/useStoredValue';
 import { ErrorBoundary, SectionFailed } from './ErrorBoundary';
 import { Report } from './Report';
@@ -95,6 +96,14 @@ function RunView({ run }: { run: Run }) {
     <section aria-labelledby="run-question">
       <h2 id="run-question">{run.question}</h2>
       <p>{statusText[run.status]}</p>
+      {run.status === 'failed' && (
+        <div role="alert">
+          <p>{RUN_FAILURE_MESSAGES[run.error.code]}</p>
+        </div>
+      )}
+      {(run.status === 'running' || run.status === 'writing') && run.retry && (
+        <p>{retryMessage(run.retry)}</p>
+      )}
       {(run.status === 'writing' || run.status === 'done') && run.stoppedAtLimit && (
         <p>
           Stopped at the {LIMIT_NAMES[run.stoppedAtLimit]}, so the Report covers what was gathered by

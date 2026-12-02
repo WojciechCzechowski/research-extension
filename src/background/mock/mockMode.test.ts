@@ -146,3 +146,24 @@ describe('Mock mode: Invalid reply', () => {
     expect(run?.status).toBe('done');
   });
 });
+
+describe('Mock mode: Rate limited', () => {
+  it('three retries meet 429s, so the Run fails as retryable; Resume carries it to a Report', async () => {
+    const { engine, store } = mockEngine('rateLimited');
+
+    const id = await engine.startRun('How much do tidal plants produce?');
+
+    expect(await store.getRun(id)).toMatchObject({
+      status: 'failed',
+      stoppedIn: { phase: 'running' },
+      error: { code: 'rate_limited', retryable: true },
+    });
+    expect((await store.getRun(id))?.steps).toHaveLength(2);
+
+    await engine.resume(id);
+
+    const run = await store.getRun(id);
+    expect(run?.status).toBe('done');
+    expect(run?.status === 'done' && run.report).toMatch(/\[\d\]/);
+  });
+});

@@ -85,15 +85,55 @@ const stoppedInSchema = z.discriminatedUnion('phase', [
 ]);
 export type StoppedIn = z.infer<typeof stoppedInSchema>;
 
+// Why a Run failed (SPEC.md, "Failures, timeouts and retries"). A retryable
+// failure may go away if the Run is resumed; the others will not.
+export const runFailureCodes = [
+  'rate_limited',
+  'agent_timeout',
+  'connection_error',
+  'repeated_step_failures',
+  'invalid_agent_reply',
+  'auth_failed',
+  'refused',
+] as const;
+const runFailureCodeSchema = z.enum(runFailureCodes);
+export type RunFailureCode = z.infer<typeof runFailureCodeSchema>;
+
+const RETRYABLE: ReadonlySet<RunFailureCode> = new Set([
+  'rate_limited',
+  'agent_timeout',
+  'connection_error',
+  'repeated_step_failures',
+]);
+
+export function isRetryable(code: RunFailureCode): boolean {
+  return RETRYABLE.has(code);
+}
+
 const runErrorSchema = z.object({
-  code: z.string(),
+  code: runFailureCodeSchema,
   retryable: z.boolean(),
 });
 export type RunError = z.infer<typeof runErrorSchema>;
 
+export function runError(code: RunFailureCode): RunError {
+  return { code, retryable: isRetryable(code) };
+}
+
+// Set while the engine waits to ask the Agent again after a rate limit
+// (ADR 0012). Saved, so the wait is shown and a restarted service worker
+// carries on counting. `attempt` is the retry being waited for, from 1.
+const retrySchema = z.object({
+  code: z.literal('rate_limited'),
+  attempt: z.number(),
+  delayMs: z.number(),
+  retryAt: z.number(),
+});
+export type Retry = z.infer<typeof retrySchema>;
+
 // The lifecycle states (ADR 0008).
 export const runSchema = z.discriminatedUnion('status', [
-  z.object({ ...runBase, status: z.literal('running') }),
+  z.object({ ...runBase, status: z.literal('running'), retry: retrySchema.optional() }),
   // `report` is the part of the Report written so far.
   z.object({
     ...runBase,
@@ -101,6 +141,7 @@ export const runSchema = z.discriminatedUnion('status', [
     language: z.string(),
     report: z.string(),
     stoppedAtLimit: limitKindSchema.optional(),
+    retry: retrySchema.optional(),
   }),
   z.object({
     ...runBase,
