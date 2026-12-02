@@ -16,6 +16,7 @@ import { isLimits, LIMITS_KEY, limitsOf } from '../shared/settings';
 import { RUN_FAILURE_MESSAGES, retryMessage } from '../shared/runErrors';
 import { useStoredValue } from '../shared/useStoredValue';
 import { ErrorBoundary, SectionFailed } from './ErrorBoundary';
+import { History } from './History';
 import { Report } from './Report';
 import { Settings } from './Settings';
 
@@ -23,8 +24,12 @@ import { Settings } from './Settings';
 // and renders the latest Run as the service worker saves it.
 export function SidePanel() {
   const latestRunId = useStoredValue(RUN_INDEX_KEY, isRunIndex)?.at(-1);
-  const run = useStoredValue(latestRunId === undefined ? undefined : runKey(latestRunId), isRun);
-  const runIsActive = run !== undefined && isActive(run);
+  const latestRun = useStoredValue(latestRunId === undefined ? undefined : runKey(latestRunId), isRun);
+  const runIsActive = latestRun !== undefined && isActive(latestRun);
+  // A Run reopened from History is shown in place of the latest one.
+  const [openedId, setOpenedId] = useState<string>();
+  const opened = useStoredValue(openedId === undefined ? undefined : runKey(openedId), isRun);
+  const run = openedId === undefined ? latestRun : opened;
 
   return (
     <main>
@@ -32,7 +37,15 @@ export function SidePanel() {
       <ErrorBoundary fallback={<SectionFailed />}>
         <QuestionForm runIsActive={runIsActive} />
       </ErrorBoundary>
+      {openedId !== undefined && (
+        <button type="button" onClick={() => setOpenedId(undefined)}>
+          Back to the latest Run
+        </button>
+      )}
       {run && <RunView run={run} />}
+      <ErrorBoundary fallback={<SectionFailed />}>
+        <History openedId={openedId} onOpen={setOpenedId} />
+      </ErrorBoundary>
       <ErrorBoundary fallback={<SectionFailed />}>
         <Settings />
       </ErrorBoundary>

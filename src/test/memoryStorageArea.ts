@@ -8,8 +8,12 @@ export function createMemoryStorageArea(
   const data: Record<string, unknown> = {};
 
   return {
-    async get(key: string) {
-      return key in data ? { [key]: structuredClone(data[key]) } : {};
+    // Like chrome.storage: a key, a list of keys, or null for everything.
+    async get(keys: string | string[] | null) {
+      const wanted = keys === null ? Object.keys(data) : [keys].flat();
+      return Object.fromEntries(
+        wanted.filter((key) => key in data).map((key) => [key, structuredClone(data[key])]),
+      );
     },
     async set(items: Record<string, unknown>) {
       const changes: Record<string, chrome.storage.StorageChange> = {};
