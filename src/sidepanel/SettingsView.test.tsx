@@ -61,7 +61,7 @@ describe('Settings view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
 
     expect(screen.queryByRole('region', { name: 'Settings' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Research question' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New research' })).toBeTruthy();
     expect(screen.getByRole('log', { name: 'Steps' })).toBeTruthy();
   });
 

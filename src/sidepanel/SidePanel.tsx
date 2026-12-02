@@ -69,8 +69,17 @@ export function SidePanel() {
     isRun,
   );
   const run = openedId === undefined ? latestRun : opened;
+  // Once a Run is shown it leads, and the composer folds into a "New
+  // research" button (ticket 28). It stays open while the user has opened it
+  // or a half-typed question is waiting in it.
+  const [question, setQuestion] = useQuestionDraft();
+  const [composing, setComposing] = useState(false);
+  const composerFolded = run !== undefined && !composing && question === "";
   // A newly started Run is what the user wants to see.
-  useEffect(() => setOpenedId(undefined), [latestRunId]);
+  useEffect(() => {
+    setOpenedId(undefined);
+    setComposing(false);
+  }, [latestRunId]);
   const heading = useRef<HTMLHeadingElement>(null);
   // The panel shows one view at a time: research, Settings (ticket 21) or
   // History (ticket 22). A Run keeps going either way: it lives in the
@@ -143,6 +152,7 @@ export function SidePanel() {
                 // The latest Run is shown as itself, so "Back to the latest
                 // Run" is only offered for an older one.
                 setOpenedId(id === latestRunId ? undefined : id);
+                setComposing(false);
                 backToResearch("run");
               }}
               onBack={() => backToResearch("history")}
@@ -154,9 +164,30 @@ export function SidePanel() {
             <ErrorBoundary fallback={<SectionFailed />}>
               <KeyProblemNotice />
             </ErrorBoundary>
-            <ErrorBoundary fallback={<SectionFailed />}>
-              <QuestionForm runIsActive={runIsActive} />
-            </ErrorBoundary>
+            {composerFolded ? (
+              <button
+                type="button"
+                className="button new-research"
+                onClick={() => setComposing(true)}
+              >
+                <Icon name="plus" size={16} />
+                New research
+              </button>
+            ) : (
+              <ErrorBoundary fallback={<SectionFailed />}>
+                <QuestionForm
+                  question={question}
+                  setQuestion={setQuestion}
+                  runIsActive={runIsActive}
+                  focusOnOpen={composing}
+                  onStart={() => {
+                    // The composer folds once the new Run is shown; focus
+                    // follows the user's question there instead of being lost.
+                    focusOnReturn.current = "run";
+                  }}
+                />
+              </ErrorBoundary>
+            )}
             {openedId !== undefined && (
               <button
                 type="button"
@@ -164,6 +195,7 @@ export function SidePanel() {
                 onClick={() => {
                   focusOnReturn.current = undefined;
                   setOpenedId(undefined);
+                  setComposing(false);
                   heading.current?.focus();
                 }}
               >
@@ -231,16 +263,38 @@ function KeyProblemNotice() {
   return <p className="notice warning">{KEY_PROBLEM_NOTICES[problem]}</p>;
 }
 
-function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
-  const [question, setQuestion] = useQuestionDraft();
+function QuestionForm({
+  question,
+  setQuestion,
+  runIsActive,
+  focusOnOpen,
+  onStart,
+}: {
+  question: string;
+  setQuestion: (question: string) => void;
+  runIsActive: boolean;
+  // Opened by "New research": the user asked for it, so focus goes to the
+  // field (ADR 0011 is about focus the user did not ask to move).
+  focusOnOpen: boolean;
+  onStart: () => void;
+}) {
   const trimmed = question.trim();
   const reasonId = useId();
   const hintId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Only when the composer opens, not each time `focusOnOpen` changes.
+  const focusOnMount = useRef(focusOnOpen);
+  useEffect(() => {
+    if (focusOnMount.current) field.current?.focus();
+  }, []);
 
   const start = (event: FormEvent) => {
     event.preventDefault();
     if (!trimmed || runIsActive) return;
     sendCommand({ type: "start", question: trimmed });
+    // The question becomes the Run's heading, so the field is cleared.
+    setQuestion("");
+    onStart();
   };
 
   // Cmd/Ctrl+Enter starts the Run from the question field; Enter alone is a
@@ -259,6 +313,7 @@ function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
         Research question
       </label>
       <textarea
+        ref={field}
         id="question"
         value={question}
         placeholder="What do you want to find out?"

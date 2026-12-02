@@ -50,6 +50,6 @@ describe('Report fallback', () => {
     expect(within(report).getByRole('status').textContent).toBe('Copied');
     // The rest of the panel is unaffected.
     expect(screen.getByRole('heading', { name: run.question })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New research' })).toBeTruthy();
   });
 });

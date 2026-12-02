@@ -10,6 +10,7 @@ import { installFakeChrome } from '../test/fakeChrome';
 import { fakeWeb, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
 import { SidePanel } from './SidePanel';
 import { TEST_AGENT } from '../test/testAgent';
+import { QUESTION_DRAFT_KEY } from './questionDraft';
 
 const QUESTION = 'How much energy do tidal power plants produce?';
 const PAGE_URL = 'https://example.org/tidal-power';
@@ -92,6 +93,7 @@ describe('SidePanel', () => {
 
     const steps = await screen.findByRole('log', { name: 'Steps' });
     expect(stepLabels(steps)).toEqual(['Searching: tidal power output', `Reading: ${PAGE_URL}`]);
+    fireEvent.click(screen.getByRole('button', { name: 'New research' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
       target: { value: 'Another question' },
     });
@@ -149,9 +151,68 @@ describe('SidePanel', () => {
       'Finished researching',
       'Report written',
     ]);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', false),
-    );
+    // The Run leads: the composer is folded and focus followed the question.
+    expect(screen.queryByRole('textbox', { name: 'Research question' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New research' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: QUESTION }));
+  });
+
+  describe('the composer', () => {
+    async function finishedRun(storage: StorageArea) {
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'done',
+        language: 'en',
+        report: 'Tidal plants produce modest amounts of energy.',
+      });
+    }
+
+    it('is open while there is no Run', () => {
+      installFakeChrome();
+      render(<SidePanel />);
+
+      expect(screen.getByRole('textbox', { name: 'Research question' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'New research' })).toBeNull();
+    });
+
+    it('folds into "New research" once a Run is shown, which opens it with focus in the field', async () => {
+      const { storage } = installFakeChrome();
+      await finishedRun(storage);
+      render(<SidePanel />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'New research' }));
+
+      const field = screen.getByRole('textbox', { name: 'Research question' });
+      expect(document.activeElement).toBe(field);
+      expect(field).toHaveProperty('value', '');
+    });
+
+    it('stays open when a half-typed question is waiting', async () => {
+      const { storage, session } = installFakeChrome();
+      await finishedRun(storage);
+      await session.set({ [QUESTION_DRAFT_KEY]: 'How much energy do' });
+      render(<SidePanel />);
+
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Research question' })).toHaveProperty(
+          'value',
+          'How much energy do',
+        ),
+      );
+      expect(screen.queryByRole('button', { name: 'New research' })).toBeNull();
+    });
+
+    it('clears the question and its saved draft on Start', async () => {
+      const { session } = installFakeChrome();
+      render(<SidePanel />);
+
+      askQuestion(QUESTION);
+
+      expect(screen.getByRole('textbox', { name: 'Research question' })).toHaveProperty('value', '');
+      await waitFor(async () =>
+        expect((await session.get(QUESTION_DRAFT_KEY))[QUESTION_DRAFT_KEY]).toBe(''),
+      );
+    });
   });
 
   describe('Notes, failed Steps and progress', () => {
@@ -413,6 +474,7 @@ describe('SidePanel', () => {
       await storeRun(storage, runningRun([searchStep]));
 
       render(<SidePanel />);
+      fireEvent.click(await screen.findByRole('button', { name: 'New research' }));
 
       const reason = await screen.findByText(/A Run is already in progress/);
       const start = screen.getByRole('button', { name: 'Start' });
