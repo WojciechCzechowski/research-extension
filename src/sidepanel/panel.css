@@ -87,9 +87,6 @@ body {
 /* Reflows in a ~360px panel at 200% zoom: no fixed widths, and long URLs and
    words wrap instead of scrolling sideways. */
 main {
-  /* Keeps a panel width where it opens in a tab (no side panel, ticket 26). */
-  max-width: 40rem;
-  margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -398,6 +395,17 @@ input[type='checkbox'] {
 }
 
 /* ---- Panel layout ---- */
+
+/* Everything below the header. Capped and centred where the panel opens in a
+   wide tab (no side panel, ticket 26); the header still spans the page. */
+.panel-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+}
 
 /* The app title with the History and Settings buttons at the end of the line. */
 .panel-header {
