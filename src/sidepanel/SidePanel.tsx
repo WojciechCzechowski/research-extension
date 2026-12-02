@@ -171,21 +171,7 @@ export function SidePanel() {
             <ErrorBoundary fallback={<SectionFailed />}>
               <KeyProblemNotice />
             </ErrorBoundary>
-            {composerFolded ? (
-              // Only one Run can be active (ADR 0008), and the active Run
-              // offers what can be done meanwhile, so there is no New research
-              // until it ends (ticket 31).
-              !runIsActive && (
-                <button
-                  type="button"
-                  className="button new-research"
-                  onClick={() => setComposing(true)}
-                >
-                  <Icon name="plus" size={16} />
-                  New research
-                </button>
-              )
-            ) : (
+            {!composerFolded && (
               <ErrorBoundary fallback={<SectionFailed />}>
                 <QuestionForm
                   question={question}
@@ -219,7 +205,21 @@ export function SidePanel() {
             {openedId !== undefined && !run && (
               <p className="notice danger">This run can't be displayed</p>
             )}
-            {run && <RunView run={run} runIsActive={runIsActive} />}
+            {run && (
+              <RunView
+                run={run}
+                runIsActive={runIsActive}
+                // In the Run's own row of actions, where the Run's controls
+                // were while it was active, so nothing moves when it ends.
+                // Only one Run can be active (ADR 0008), so there is no New
+                // research until it ends (ticket 31).
+                onNewResearch={
+                  composerFolded && !runIsActive
+                    ? () => setComposing(true)
+                    : undefined
+                }
+              />
+            )}
             {openedId === undefined && latestRunId === undefined && (
               <p className="hint empty-state">
                 Ask a question and start a Run. Its Steps and Report appear here.
@@ -381,7 +381,15 @@ const statusTone: Record<Run["status"], string> = {
   paused: "warning",
 };
 
-function RunView({ run, runIsActive }: { run: Run; runIsActive: boolean }) {
+function RunView({
+  run,
+  runIsActive,
+  onNewResearch,
+}: {
+  run: Run;
+  runIsActive: boolean;
+  onNewResearch: (() => void) | undefined;
+}) {
   const reportId = useId();
   const hasReport = run.status === "writing" || run.status === "done";
   return (
@@ -459,6 +467,12 @@ function RunView({ run, runIsActive }: { run: Run; runIsActive: boolean }) {
           </a>
         )}
         {isActive(run) && <RunControls run={run} />}
+        {onNewResearch && (
+          <button type="button" className="button" onClick={onNewResearch}>
+            <Icon name="plus" size={16} />
+            New research
+          </button>
+        )}
       </div>
       <ErrorBoundary fallback={<SectionFailed />}>
         <StepList run={run} />
