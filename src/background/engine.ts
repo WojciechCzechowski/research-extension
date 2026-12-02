@@ -68,7 +68,8 @@ export type RunEngineDeps = {
   store: Store;
   clock: Clock;
   network: Network;
-  limits?: Limits;
+  // The limits the user has set, read when research begins or continues.
+  limits?: Limits | (() => Promise<Limits>);
 };
 
 // Runs the agent loop and is the only writer of Runs (ADR 0001, ADR 0007).
@@ -109,7 +110,7 @@ export function createRunEngine({
   web,
   store,
   clock,
-  limits = DEFAULT_LIMITS,
+  limits: limitsSource = DEFAULT_LIMITS,
 }: RunEngineDeps) {
   // The Run this engine is working on, if any. Only one Run is active at a time.
   let inFlight: InFlight | undefined;
@@ -227,7 +228,7 @@ export function createRunEngine({
     return run;
   }
 
-  function limitReached(run: Run): LimitKind | undefined {
+  function limitReached(run: Run, limits: Limits): LimitKind | undefined {
     if (run.steps.length >= limits.maxSteps) return 'steps';
     const pages = run.steps.filter((step) => step.action.name === 'open_page').length;
     if (pages >= limits.maxPages) return 'pages';
@@ -260,6 +261,7 @@ export function createRunEngine({
   // `failedInARow` is how many Steps in a row had failed when this engine took
   // the Run on: at 3, the circuit breaker stops the Run (ADR 0012).
   async function research(run: Run, control: InFlight, failedInARow: number): Promise<Run> {
+    const limits = typeof limitsSource === 'function' ? await limitsSource() : limitsSource;
     // Counts a finished Step; true once too many have failed in a row.
     const tripsBreaker = (step: Step | undefined) => {
       failedInARow = step?.status === 'failed' ? failedInARow + 1 : 0;
@@ -279,7 +281,7 @@ export function createRunEngine({
       const interrupted = await waitForRetry(run, control.stopped);
       if (interrupted) return finishEarly(run, interrupted);
 
-      const limit = limitReached(run);
+      const limit = limitReached(run, limits);
       if (limit) {
         run = stopResearching(run, limit);
         await store.saveRun(run);

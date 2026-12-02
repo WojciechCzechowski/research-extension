@@ -4,7 +4,7 @@ import type { StorageArea } from '../background/store';
 // like Chrome's own storage, so callers can't share objects with it.
 export function createMemoryStorageArea(
   onChanged: (changes: Record<string, chrome.storage.StorageChange>) => void = () => {},
-): StorageArea {
+): StorageArea & { remove(key: string): Promise<void> } {
   const data: Record<string, unknown> = {};
 
   return {
@@ -21,6 +21,12 @@ export function createMemoryStorageArea(
         data[key] = structuredClone(newValue);
       }
       onChanged(changes);
+    },
+    async remove(key: string) {
+      if (!(key in data)) return;
+      const oldValue = data[key];
+      delete data[key];
+      onChanged({ [key]: { oldValue } });
     },
   };
 }

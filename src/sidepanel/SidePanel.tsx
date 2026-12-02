@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { sendCommand } from '../shared/commands';
-import { DEFAULT_LIMITS, LIMIT_NAMES, SLOW_STEP_MS } from '../shared/limits';
+import { LIMIT_NAMES, SLOW_STEP_MS } from '../shared/limits';
 import {
   isActive,
   isRun,
@@ -12,18 +12,12 @@ import {
   type StepFailureCode,
   type Step,
 } from '../shared/run';
-import {
-  isMockScenario,
-  MOCK_SCENARIO_KEY,
-  mockScenarioOf,
-  MOCK_SCENARIO_NAMES,
-  mockScenarios,
-  UNAVAILABLE_MOCK_SCENARIOS,
-} from '../shared/settings';
+import { isLimits, LIMITS_KEY, limitsOf } from '../shared/settings';
 import { RUN_FAILURE_MESSAGES, retryMessage } from '../shared/runErrors';
 import { useStoredValue } from '../shared/useStoredValue';
 import { ErrorBoundary, SectionFailed } from './ErrorBoundary';
 import { Report } from './Report';
+import { Settings } from './Settings';
 
 // The side panel is a view of storage (ADR 0007): it sends one-way commands
 // and renders the latest Run as the service worker saves it.
@@ -232,7 +226,7 @@ const failureText: Record<StepFailureCode, string> = {
 
 function Progress({ run }: { run: Run }) {
   const pages = run.steps.filter((step) => step.action.name === 'open_page').length;
-  const { maxSteps, maxPages } = DEFAULT_LIMITS;
+  const { maxSteps, maxPages } = limitsOf(useStoredValue(LIMITS_KEY, isLimits));
   return (
     <p>
       {`Step ${run.steps.length} of ${maxSteps}`}
@@ -265,41 +259,6 @@ function SlowStepMessage({ run }: { run: Run }) {
 
   if (now - since < SLOW_STEP_MS) return null;
   return <p>Taking longer than usual. You can wait or write the report now.</p>;
-}
-
-// Settings are not Runs, so the panel writes them itself; the service worker
-// reads them when a Run starts.
-function Settings() {
-  const scenario = mockScenarioOf(useStoredValue(MOCK_SCENARIO_KEY, isMockScenario));
-  const headingId = useId();
-  const hintId = useId();
-  return (
-    <section aria-labelledby={headingId}>
-      <h2 id={headingId}>Settings</h2>
-      <label htmlFor="mock-scenario">Mock scenario</label>
-      <select
-        id="mock-scenario"
-        value={scenario}
-        aria-describedby={hintId}
-        onChange={(event) => {
-          chrome.storage.local
-            .set({ [MOCK_SCENARIO_KEY]: event.target.value })
-            .catch((error: unknown) => console.error('Could not save the Mock scenario', error));
-        }}
-      >
-        {mockScenarios.map((option) => {
-          const unavailable = UNAVAILABLE_MOCK_SCENARIOS.has(option);
-          return (
-            <option key={option} value={option} disabled={unavailable}>
-              {MOCK_SCENARIO_NAMES[option]}
-              {unavailable && ' (coming soon)'}
-            </option>
-          );
-        })}
-      </select>
-      <p id={hintId}>Mock mode plays a scripted Run. A new scenario applies from the next Run.</p>
-    </section>
-  );
 }
 
 function stepLabel(step: Step): string {

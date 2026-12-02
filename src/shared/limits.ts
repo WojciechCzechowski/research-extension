@@ -1,6 +1,6 @@
 import type { LimitKind } from './run';
 
-// The limits a Run works within. Fixed for now; ticket 13 lets the user change them.
+// The limits a Run works within. These are the defaults; the user can change them in the settings.
 export const DEFAULT_LIMITS = {
   maxSteps: 20,
   maxPages: 8,
