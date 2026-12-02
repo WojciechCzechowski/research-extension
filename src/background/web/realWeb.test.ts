@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { extractPage } from '../../offscreen/extractPage';
 import { parseSearchResults } from '../../offscreen/parseSearch';
+import { TIMEOUTS } from '../../shared/limits';
+import { fakeTabBrowser, timeoutClock } from '../../test/fakeTabBrowser';
 import { WebFailure } from '../interfaces';
-import { createRealWeb, type HtmlParser, type TabRenderer } from './realWeb';
+import { createRealWeb, SEARCH_URL, type HtmlParser, type TabRenderer } from './realWeb';
+import { createTabFallback } from './tabFallback';
 import article from '../../offscreen/samples/article.html?raw';
 import challenge from '../../offscreen/samples/ddg-challenge.html?raw';
 import noResults from '../../offscreen/samples/ddg-no-results.html?raw';
@@ -24,16 +27,22 @@ const parser: HtmlParser = {
   extractPage: async (html, url) => extractPage(html, url),
 };
 
+// A browser that cannot open tabs.
+const noTabs: TabRenderer = {
+  render: () => Promise.reject(new WebFailure('page_blocked')),
+  renderHtml: () => Promise.reject(new WebFailure('page_blocked')),
+};
+
 function web(
   respond: (url: string, init?: RequestInit) => Response | Promise<Response>,
-  tabs?: TabRenderer,
+  tabs: TabRenderer = noTabs,
 ) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const fetchImpl = (async (input: string, init?: RequestInit) => {
     calls.push({ url: input, init });
     return respond(input, init);
   }) as unknown as typeof fetch;
-  return { web: createRealWeb(parser, fetchImpl, tabs), calls };
+  return { web: createRealWeb(parser, tabs, fetchImpl), calls };
 }
 
 const html = (body: string, init: ResponseInit = {}) =>
@@ -91,32 +100,121 @@ describe('extractPage', () => {
 });
 
 describe('real search', () => {
-  it('asks DuckDuckGo without cookies and returns the parsed results', async () => {
-    const { web: w, calls } = web(() => html(sample('ddg-results.html')));
+  // A tab that renders the results page as the given HTML.
+  const searchTab = (renderHtml: () => Promise<string>) => {
+    const opened: string[] = [];
+    const tabs: TabRenderer = { ...noTabs, renderHtml: (url) => (opened.push(url), renderHtml()) };
+    return { opened, tabs };
+  };
+  const noFetch = () => {
+    throw new Error('A search must not be fetched');
+  };
+
+  it('opens the DuckDuckGo results page in a tab and returns the parsed results, without fetching', async () => {
+    const { opened, tabs } = searchTab(async () => sample('ddg-results.html'));
+    const { web: w, calls } = web(noFetch, tabs);
     const found = await w.search('how do tides work');
     expect(found).toHaveLength(3);
-    expect(calls[0]?.url).toBe('https://html.duckduckgo.com/html/?q=how+do+tides+work');
-    expect(calls[0]?.init?.credentials).toBe('omit');
+    expect(found[0]).toEqual({
+      title: 'Tides and Water Levels - NOAA',
+      url: 'https://oceanservice.noaa.gov/facts/tides.html',
+      snippet: 'Tides are caused by the gravitational pull of the moon and sun.',
+    });
+    expect(opened).toEqual([`${SEARCH_URL}?q=how+do+tides+work`]);
+    expect(calls).toEqual([]);
+  });
+
+  it('returns at most 10 results', async () => {
+    const many = Array.from(
+      { length: 14 },
+      (_, i) => `<div class="result"><a class="result__a" href="https://example.org/${i}">Result ${i}</a></div>`,
+    ).join('');
+    const { tabs } = searchTab(async () => `<html><body>${many}</body></html>`);
+    const found = await web(noFetch, tabs).web.search('many');
+    expect(found.map((r) => r.url)).toEqual(Array.from({ length: 10 }, (_, i) => `https://example.org/${i}`));
   });
 
   it('returns an empty list when nothing matched', async () => {
-    const { web: w } = web(() => html(sample('ddg-no-results.html')));
-    expect(await w.search('qzxv')).toEqual([]);
+    const { tabs } = searchTab(async () => sample('ddg-no-results.html'));
+    expect(await web(noFetch, tabs).web.search('qzxv')).toEqual([]);
+  });
+
+  it('fails with search_unavailable on a bot check, asking only once', async () => {
+    const { opened, tabs } = searchTab(async () => sample('ddg-challenge.html'));
+    expect(await failureOf(web(noFetch, tabs).web.search('anything'))).toBe('search_unavailable');
+    expect(opened).toHaveLength(1);
   });
 
   it.each([
-    ['a bot check', () => html(sample('ddg-challenge.html'), { status: 202 })],
-    ['a server error', () => html('oops', { status: 503 })],
-    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
-    ['a timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
-  ])('fails with search_unavailable on %s', async (_name, respond) => {
-    const { web: w } = web(respond);
-    expect(await failureOf(w.search('anything'))).toBe('search_unavailable');
+    ['a tab timeout', new WebFailure('page_timeout')],
+    ['an Excluded domain or a refused script', new WebFailure('page_blocked')],
+    ['a browser error', new Error('No tab with id')],
+  ])('fails with search_unavailable on %s', async (_name, error) => {
+    const { tabs } = searchTab(() => Promise.reject(error));
+    expect(await failureOf(web(noFetch, tabs).web.search('anything'))).toBe('search_unavailable');
   });
 
-  it('fails with search_unavailable on a 200 that is a bot check', async () => {
-    const { web: w } = web(() => html(sample('ddg-challenge.html')));
-    expect(await failureOf(w.search('anything'))).toBe('search_unavailable');
+  it('fails with search_unavailable when the parser fails', async () => {
+    const broken: HtmlParser = { ...parser, parseSearch: () => Promise.reject(new Error('no offscreen')) };
+    const { tabs } = searchTab(async () => sample('ddg-results.html'));
+    expect(await failureOf(createRealWeb(broken, tabs).search('x'))).toBe('search_unavailable');
+  });
+});
+
+describe('real search in a real tab fallback', () => {
+  const noExclusions = async () => [] as string[];
+  const searchWith = (
+    fake: ReturnType<typeof fakeTabBrowser>,
+    clock = timeoutClock().clock,
+    excluded: () => Promise<string[]> = noExclusions,
+  ) => createRealWeb(parser, createTabFallback(fake.browser, clock, excluded));
+
+  it('opens the results page inactive in the "Research" group, and closes the tab', async () => {
+    const fake = fakeTabBrowser({ script: () => sample('ddg-results.html') });
+    expect(await searchWith(fake).search('tides')).toHaveLength(3);
+    expect(fake.created).toEqual([{ url: `${SEARCH_URL}?q=tides`, active: false }]);
+    expect(fake.tabs.size).toBe(0);
+  });
+
+  it('closes the tab when the results page is a bot check', async () => {
+    const fake = fakeTabBrowser({ script: () => sample('ddg-challenge.html') });
+    expect(await failureOf(searchWith(fake).search('tides'))).toBe('search_unavailable');
+    expect(fake.created).toHaveLength(1);
+    expect(fake.tabs.size).toBe(0);
+  });
+
+  it('closes the tab when the results page takes too long', async () => {
+    const fake = fakeTabBrowser({ script: () => new Promise(() => undefined) });
+    const { clock, expire } = timeoutClock();
+    const result = searchWith(fake, clock).search('tides');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fake.tabs.size).toBe(1);
+    expire();
+    expect(await failureOf(result)).toBe('search_unavailable');
+    expect(fake.tabs.size).toBe(0);
+  });
+
+  it('never opens the results page when DuckDuckGo is an Excluded domain', async () => {
+    const fake = fakeTabBrowser({ script: () => sample('ddg-results.html') });
+    const search = searchWith(fake, undefined, async () => ['duckduckgo.com']).search('tides');
+    expect(await failureOf(search)).toBe('search_unavailable');
+    expect(fake.created).toEqual([]);
+  });
+
+  it('closes the tab when the results page redirects to an Excluded domain', async () => {
+    const fake = fakeTabBrowser({
+      finalUrl: () => 'https://mail.google.com/inbox',
+      script: () => sample('ddg-results.html'),
+    });
+    const search = searchWith(fake, undefined, async () => ['mail.google.com']).search('tides');
+    expect(await failureOf(search)).toBe('search_unavailable');
+    expect(fake.tabs.size).toBe(0);
+  });
+});
+
+describe('search timeout', () => {
+  it('leaves time to open and render the results tab', () => {
+    expect(TIMEOUTS.searchMs).toBeGreaterThan(TIMEOUTS.tabMs);
   });
 });
 
@@ -153,7 +251,7 @@ describe('real readPage with the tab fallback', () => {
   const rendered = { title: 'App', text: 'Rendered text. '.repeat(60) };
   const renderer = (result: () => Promise<typeof rendered | undefined>) => {
     const asked: string[] = [];
-    return { asked, tabs: { render: async (u: string) => (asked.push(u), result()) } satisfies TabRenderer };
+    return { asked, tabs: { ...noTabs, render: async (u: string) => (asked.push(u), result()) } satisfies TabRenderer };
   };
 
   const shortPage = html(
@@ -209,7 +307,7 @@ describe('real readPage with the tab fallback', () => {
 describe('a parser that fails', () => {
   it('fails the Step with extraction_empty, not the Run', async () => {
     const broken: HtmlParser = { ...parser, extractPage: () => Promise.reject(new Error('no offscreen')) };
-    const w = createRealWeb(broken, (async () => html(sample('article.html'))) as unknown as typeof fetch);
+    const w = createRealWeb(broken, noTabs, (async () => html(sample('article.html'))) as unknown as typeof fetch);
     expect(await failureOf(w.readPage('https://example.org/a'))).toBe('extraction_empty');
   });
 });

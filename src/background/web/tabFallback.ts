@@ -70,6 +70,11 @@ async function readLiveDom(minChars: number, maxChars: number, waitMs: number): 
   return { title: document.title.trim() || location.hostname, text: text.slice(0, maxChars) };
 }
 
+// Runs inside the page: the live document's HTML, after its scripts have run.
+function readLiveHtml(): string {
+  return document.documentElement.outerHTML;
+}
+
 // Renders pages in inactive tabs inside one collapsed "Research" tab group, so
 // the agent's browsing is visible but apart from the user's own tabs (ADR 0002).
 export function createTabFallback(
@@ -174,6 +179,13 @@ export function createTabFallback(
           args: [MIN_PAGE_CHARS, MAX_LIVE_CHARS, RENDER_WAIT_MS],
         });
         return injection?.result as Page | undefined;
+      }),
+
+    renderHtml: (url) =>
+      inTab(url, async (tabId) => {
+        const [injection] = await browser.scripting.executeScript({ target: { tabId }, func: readLiveHtml });
+        if (typeof injection?.result !== 'string') throw new WebFailure('page_blocked');
+        return injection.result;
       }),
 
     // Whatever the Run's final status, nothing of the group stays behind.

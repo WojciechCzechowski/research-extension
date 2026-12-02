@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../shared/contract';
 import { PAGE_STEP_MS, TIMEOUTS } from '../shared/limits';
-import { RUN_SCHEMA_VERSION, type Run } from '../shared/run';
+import { RUN_SCHEMA_VERSION, type Run, type SearchResult } from '../shared/run';
 import {
   fakeWeb,
   inMemoryStore,
@@ -316,7 +316,26 @@ describe('Run engine: timeouts', () => {
     expect(reportsSavedBeforeDone(saved)).toEqual([]);
   });
 
-  it('records a search that takes about 10s as search_unavailable, and the Run carries on', async () => {
+  it('gives a search the time to render its results tab', async () => {
+    const { clock, advance } = manualClock();
+    const { agent } = scriptedAgent([search, finish], REPORT);
+    let answer: (results: SearchResult[]) => void = () => undefined;
+    const { engine, store } = engineWith(agent, {
+      clock,
+      web: { search: () => new Promise((resolve) => (answer = resolve)), readPage: web.readPage },
+    });
+
+    const finished = engine.startRun(QUESTION);
+    await settle();
+    advance(TIMEOUTS.tabMs);
+    await settle();
+    answer([RESULT]);
+
+    const run = await store.getRun(await finished);
+    expect(run?.steps[0]).toMatchObject({ status: 'done', result: { type: 'search', results: [RESULT] } });
+  });
+
+  it('records a search that runs out of time as search_unavailable, and the Run carries on', async () => {
     const { clock, advance } = manualClock();
     const { agent } = scriptedAgent([search, finish], REPORT);
     const { engine, store } = engineWith(agent, {

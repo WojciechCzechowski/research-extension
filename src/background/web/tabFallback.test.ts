@@ -1,108 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { TIMEOUTS } from '../../shared/limits';
-import type { Page, Run } from '../../shared/run';
-import { WebFailure, type Clock, type Store } from '../interfaces';
+import type { Run } from '../../shared/run';
+import { fakeTabBrowser as fakeBrowser, page, timeoutClock as manualClock } from '../../test/fakeTabBrowser';
+import { WebFailure, type Store } from '../interfaces';
 import { withTabCleanup } from './tabCleanup';
-import { createTabFallback, GROUP_TITLE, type TabFallbackBrowser } from './tabFallback';
-
-const LONG = 'Rendered by JavaScript. '.repeat(40);
-const page: Page = { title: 'Rendered', text: LONG };
-
-// A browser with tabs, one tab group and an injected script, all faked.
-function fakeBrowser(options: { finalUrl?: (url: string) => string; script?: () => Page | undefined | Promise<Page | undefined> } = {}) {
-  let nextId = 1;
-  const tabs = new Map<number, { id: number; url: string; status: string; groupId?: number }>();
-  const groups = new Map<number, { title?: string; collapsed?: boolean }>();
-  const listeners = new Set<(tabId: number, change: { status?: string; url?: string }) => void>();
-  const session = new Map<string, unknown>();
-  const log: string[] = [];
-  const created: Array<{ url: string; active: boolean }> = [];
-  const browser: TabFallbackBrowser = {
-    tabs: {
-      async create(properties) {
-        created.push(properties);
-        const id = nextId++;
-        tabs.set(id, { id, url: options.finalUrl?.(properties.url) ?? properties.url, status: 'loading' });
-        setTimeout(() => {
-          const tab = tabs.get(id);
-          if (!tab) return;
-          tab.status = 'complete';
-          listeners.forEach((listener) => listener(id, { status: 'complete' }));
-        }, 0);
-        return { id };
-      },
-      async get(id) {
-        const tab = tabs.get(id);
-        if (!tab) throw new Error('No tab');
-        return { ...tab };
-      },
-      async group({ tabIds, groupId }) {
-        if (groupId !== undefined && !groups.has(groupId)) throw new Error('No group');
-        const id = groupId ?? 100 + groups.size + nextId++;
-        if (groupId === undefined) groups.set(id, {});
-        for (const tabId of tabIds) tabs.get(tabId)!.groupId = id;
-        return id;
-      },
-      async query({ groupId }) {
-        return [...tabs.values()].filter((tab) => tab.groupId === groupId);
-      },
-      async remove(ids) {
-        for (const id of [ids].flat()) {
-          const tab = tabs.get(id);
-          tabs.delete(id);
-          log.push(`removed ${id}`);
-          // A group disappears with its last tab.
-          if (tab?.groupId !== undefined && ![...tabs.values()].some((t) => t.groupId === tab.groupId)) {
-            groups.delete(tab.groupId);
-          }
-        }
-      },
-      onUpdated: {
-        addListener: (listener) => void listeners.add(listener),
-        removeListener: (listener) => void listeners.delete(listener),
-      },
-    },
-    tabGroups: {
-      async update(groupId, properties) {
-        Object.assign(groups.get(groupId)!, properties);
-      },
-      async query({ title }) {
-        return [...groups].filter(([, g]) => g.title === title).map(([id]) => ({ id }));
-      },
-    },
-    scripting: {
-      async executeScript() {
-        return [{ result: options.script ? await options.script() : page }];
-      },
-    },
-    storage: {
-      async get(key) {
-        return session.has(key) ? { [key]: session.get(key) } : {};
-      },
-      async set(items) {
-        Object.entries(items).forEach(([key, value]) => session.set(key, value));
-      },
-      async remove(key) {
-        session.delete(key);
-      },
-    },
-  };
-  return { browser, tabs, groups, created, log, listeners };
-}
-
-function manualClock() {
-  let fire: (() => void) | undefined;
-  const clock: Clock = {
-    now: () => 0,
-    sleep: async () => undefined,
-    startTimer: (ms) => {
-      const expired = new Promise<void>((resolve) => (fire = resolve));
-      void ms;
-      return { expired, cancel: () => (fire = undefined) };
-    },
-  };
-  return { clock, expire: () => fire?.() };
-}
+import { createTabFallback, GROUP_TITLE } from './tabFallback';
 
 const noExclusions = async () => [] as string[];
 
@@ -224,6 +126,69 @@ describe('Tab fallback', () => {
     await fallback.removeGroup();
     expect(fake.tabs.size).toBe(0);
     await fallback.removeGroup(); // nothing left: no problem
+  });
+});
+
+describe('Tab fallback reading HTML', () => {
+  const resultsHtml = '<html><body><div class="result">A result</div></body></html>';
+
+  it('returns the rendered HTML of a page opened inactive in the "Research" group, and closes the tab', async () => {
+    const fake = fakeBrowser({ script: () => resultsHtml });
+    let groupDuringScript: { title?: string; collapsed?: boolean } | undefined;
+    const execute = fake.browser.scripting.executeScript;
+    fake.browser.scripting.executeScript = async (injection) => {
+      groupDuringScript = [...fake.groups.values()][0];
+      return execute(injection);
+    };
+    const fallback = createTabFallback(fake.browser, manualClock().clock, noExclusions);
+
+    expect(await fallback.renderHtml('https://html.duckduckgo.com/html/?q=tides')).toBe(resultsHtml);
+    expect(fake.created).toEqual([{ url: 'https://html.duckduckgo.com/html/?q=tides', active: false }]);
+    expect(groupDuringScript).toEqual({ title: GROUP_TITLE, collapsed: true });
+    expect(fake.tabs.size).toBe(0);
+  });
+
+  it('reads the whole document from the live DOM', async () => {
+    const fake = fakeBrowser();
+    let read: unknown;
+    fake.browser.scripting.executeScript = async (injection) => {
+      document.documentElement.innerHTML = '<head><title>Live</title></head><body><p>rendered</p></body>';
+      read = await injection.func(...(injection.args ?? []));
+      return [{ result: read }];
+    };
+    const fallback = createTabFallback(fake.browser, manualClock().clock, noExclusions);
+    const html = await fallback.renderHtml('https://example.org/');
+    expect(html).toBe(read);
+    expect(html).toMatch(/^<html[^>]*><head><title>Live<\/title><\/head><body><p>rendered<\/p><\/body><\/html>$/);
+  });
+
+  it('fails with page_blocked when the script gives back no HTML', async () => {
+    const fake = fakeBrowser({ script: () => undefined });
+    const fallback = createTabFallback(fake.browser, manualClock().clock, noExclusions);
+    await expect(fallback.renderHtml('https://example.org/')).rejects.toMatchObject({ code: 'page_blocked' });
+    expect(fake.tabs.size).toBe(0);
+  });
+
+  it('never opens an Excluded domain', async () => {
+    const fake = fakeBrowser({ script: () => resultsHtml });
+    const fallback = createTabFallback(fake.browser, manualClock().clock, async () => ['duckduckgo.com']);
+    await expect(fallback.renderHtml('https://html.duckduckgo.com/html/?q=x')).rejects.toMatchObject({
+      code: 'page_blocked',
+    });
+    expect(fake.created).toEqual([]);
+  });
+
+  it('fails with page_timeout after the tab timeout, and closes the tab', async () => {
+    const fake = fakeBrowser({ script: () => new Promise(() => undefined) });
+    const { clock, expire } = manualClock();
+    const fallback = createTabFallback(fake.browser, clock, noExclusions);
+    const result = fallback.renderHtml('https://example.org/slow').catch((e: unknown) => e);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fake.tabs.size).toBe(1);
+    expire();
+    expect(await result).toMatchObject({ code: 'page_timeout' });
+    expect(fake.tabs.size).toBe(0);
+    expect(fake.listeners.size).toBe(0);
   });
 });
 

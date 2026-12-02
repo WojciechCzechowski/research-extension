@@ -117,7 +117,7 @@ It works in two modes:
 ### Modules
 - **Run engine** (service worker): runs the loop, owns the lifecycle, and is the only writer of Runs. Depends only on these interfaces: Agent, Web, Store, Clock, Network. Mock mode and tests supply fakes for all five.
 - **Agent interface:** decide the next Action from a Run, and write the Report for a Run as a text stream. Implementations: **MockAgent** (scripted per scenario, realistic delays) and **BYOKAgent** (Anthropic SDK). A **RemoteAgent** over a WebSocket is a stretch goal only (ADR 0001).
-- **Web interface:** `search(query)` returns ranked results (title, URL, snippet); `readPage(url)` returns extracted text and title, or a typed failure. Implementations: real (DuckDuckGo HTML results; fetch plus offscreen extraction with tab fallback) and mock (fixture results and bundled fixture pages).
+- **Web interface:** `search(query)` returns ranked results (title, URL, snippet); `readPage(url)` returns extracted text and title, or a typed failure. Implementations: real (DuckDuckGo HTML results, rendered in a tab; fetch plus offscreen extraction with tab fallback) and mock (fixture results and bundled fixture pages).
 - **Store:** `chrome.storage.local`, one key per Run plus an index for the history list. Validates on read.
 - **Contract module:** the zod schemas for the Actions, which give the TypeScript types, runtime validation and the tools' JSON Schemas (ADR 0009).
 - **UI:** side panel (a research view with the question, live Step list and Report, and separate History and Settings views) and the full-report page. The UI only reads the Store and sends one-way commands (ADR 0007).
