@@ -470,7 +470,7 @@ describe('SidePanel', () => {
       render(<SidePanel />);
 
       expect(await screen.findByText(/rate limited\). Retrying in 4 s \(retry 2 of 3\)/)).toBeTruthy();
-      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('alert').textContent).toBe('');
     });
 
     it('offers no Resume for a Run that is done', async () => {

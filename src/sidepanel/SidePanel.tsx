@@ -96,11 +96,11 @@ function RunView({ run }: { run: Run }) {
     <section aria-labelledby="run-question">
       <h2 id="run-question">{run.question}</h2>
       <p>{statusText[run.status]}</p>
-      {run.status === 'failed' && (
-        <div role="alert">
-          <p>{RUN_FAILURE_MESSAGES[run.error.code]}</p>
-        </div>
-      )}
+      {/* Always present, so screen readers announce the message when it is
+          added; an alert inserted with its text already in it is often missed. */}
+      <div role="alert">
+        {run.status === 'failed' && <p>{RUN_FAILURE_MESSAGES[run.error.code]}</p>}
+      </div>
       {(run.status === 'running' || run.status === 'writing') && run.retry && (
         <p>{retryMessage(run.retry)}</p>
       )}
