@@ -93,11 +93,10 @@ describe('SidePanel', () => {
 
     const steps = await screen.findByRole('log', { name: 'Steps' });
     expect(stepLabels(steps)).toEqual(['Searching: tidal power output', `Reading: ${PAGE_URL}`]);
-    fireEvent.click(screen.getByRole('button', { name: 'New research' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
-      target: { value: 'Another question' },
-    });
-    expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', true);
+    // Only one Run at a time: nothing offers to start another meanwhile.
+    expect(screen.queryByRole('button', { name: 'New research' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Research question' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel Run' })).toBeTruthy();
   });
 
   it('runs a question end to end and shows the Steps and the Report', async () => {
@@ -211,7 +210,10 @@ describe('SidePanel', () => {
       expect(screen.getByRole('textbox', { name: 'Research question' })).toHaveProperty('value', QUESTION);
 
       await storeRun(storage, runningRun([]));
-      await screen.findByRole('button', { name: 'New research' });
+      await screen.findByRole('heading', { name: QUESTION });
+      await waitFor(() =>
+        expect(screen.queryByRole('textbox', { name: 'Research question' })).toBeNull(),
+      );
       await waitFor(async () =>
         expect((await session.get(QUESTION_DRAFT_KEY))[QUESTION_DRAFT_KEY]).toBe(''),
       );
@@ -490,12 +492,12 @@ describe('SidePanel', () => {
   });
 
   describe('stopping a Run', () => {
-    it('explains why Start is disabled while a Run is active', async () => {
-      const { storage } = installFakeChrome();
+    it('explains why Start is disabled when a half-typed question waits during an active Run', async () => {
+      const { storage, session } = installFakeChrome();
       await storeRun(storage, runningRun([searchStep]));
+      await session.set({ [QUESTION_DRAFT_KEY]: 'Another question' });
 
       render(<SidePanel />);
-      fireEvent.click(await screen.findByRole('button', { name: 'New research' }));
 
       const reason = await screen.findByText(/A Run is already in progress/);
       const start = screen.getByRole('button', { name: 'Start' });
@@ -514,6 +516,8 @@ describe('SidePanel', () => {
 
       await screen.findByText('Cancelled');
       expect(screen.queryByText(/already in progress/)).toBeNull();
+      // Once the Run has ended, a new one can be started.
+      expect(screen.getByRole('button', { name: 'New research' })).toBeTruthy();
     });
 
     it('sends writeNow when "Write report now" is chosen during research', async () => {

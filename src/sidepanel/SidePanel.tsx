@@ -172,14 +172,19 @@ export function SidePanel() {
               <KeyProblemNotice />
             </ErrorBoundary>
             {composerFolded ? (
-              <button
-                type="button"
-                className="button new-research"
-                onClick={() => setComposing(true)}
-              >
-                <Icon name="plus" size={16} />
-                New research
-              </button>
+              // Only one Run can be active (ADR 0008), and the active Run
+              // offers what can be done meanwhile, so there is no New research
+              // until it ends (ticket 31).
+              !runIsActive && (
+                <button
+                  type="button"
+                  className="button new-research"
+                  onClick={() => setComposing(true)}
+                >
+                  <Icon name="plus" size={16} />
+                  New research
+                </button>
+              )
             ) : (
               <ErrorBoundary fallback={<SectionFailed />}>
                 <QuestionForm

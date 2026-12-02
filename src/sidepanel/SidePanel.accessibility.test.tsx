@@ -169,11 +169,12 @@ describe('Status region', () => {
 
 describe('Go to report', () => {
   it('never moves focus by itself, and takes the user to the Report when asked', async () => {
-    const { storage } = installFakeChrome();
+    const { storage, session } = installFakeChrome();
     await save(storage, running([searchStep]));
+    await session.set({ [QUESTION_DRAFT_KEY]: 'Another question' });
     await openPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'New research' }));
-    const question = screen.getByRole('textbox', { name: 'Research question' });
+    const question = await screen.findByRole('textbox', { name: 'Research question' });
+    question.focus();
 
     await save(storage, done([readStep(1), finishStep]));
     const report = await screen.findByRole('region', { name: 'Report' });
