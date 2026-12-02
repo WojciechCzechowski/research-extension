@@ -370,8 +370,9 @@ export function createRunEngine({
 
   // Collects the streamed Report in memory and saves it once, complete, with
   // `reportComplete`: no partial Report is ever saved (ADR 0013). The text is
-  // still streamed so that a stall is noticed: no text for
-  // TIMEOUTS.reportSilenceMs fails the Run as `agent_timeout` (ADR 0012).
+  // still streamed so that a stall is noticed: no chunk for
+  // TIMEOUTS.reportSilenceMs fails the Run as `agent_timeout` (ADR 0012). An
+  // empty chunk is the Agent still thinking, so it counts too.
   // After a rate limit the Run is given back still writing, with the retry
   // it waits for. A Run that stops writing any other way keeps no Report.
   async function streamReport(run: Run, control: InFlight): Promise<Run> {
@@ -423,7 +424,7 @@ export function createRunEngine({
       if (next.done) break;
       // The partial Report is dropped: it is written again once back online.
       if (!network.isOnline()) return await stop(goOffline(writing));
-      // Text is arriving, so the retry the Run waited for is over; saved once,
+      // The Agent is answering, so the retry the Run waited for is over; saved once,
       // so the panel stops showing the wait.
       if (writing.retry) {
         writing = withoutRetry(writing);

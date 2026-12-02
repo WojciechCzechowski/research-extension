@@ -40,11 +40,19 @@ const RESPONSE_START_TIMEOUT_MS = TIMEOUTS.decisionMs;
 // A refused request is re-run on a fallback model inside the same call. Haiku
 // 5.5 has no server-side fallback, so its refusals end the Run straight away.
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
-function refusalFallback(model: Model) {
-  return model === 'claude-haiku-5-5'
-    ? {}
-    : { betas: [FALLBACK_BETA], fallbacks: 'default' as const };
+// The fallback where the model has one, and the betas a request needs: the
+// fallback's and any `others`.
+function fallbackAndBetas(model: Model, others: string[]) {
+  if (model === 'claude-haiku-5-5') return others.length ? { betas: others } : {};
+  return { betas: [FALLBACK_BETA, ...others], fallbacks: 'default' as const };
 }
+
+// Every model thinks before it writes, and the thinking is hidden by default,
+// so a long think sends no text and almost no events (the SDK drops pings).
+// This beta adds periodic progress frames to hidden thinking, which the Report
+// stream passes on as activity so the engine's silence timer does not fail a
+// model that is still working (ADR 0012).
+const THINKING_PROGRESS_BETA = 'thinking-token-count-2026-05-13';
 
 // The Action tools, strict so the model's arguments always match the schema.
 // `transformJSONSchema` moves the constraints strict mode doesn't support (such
@@ -116,7 +124,7 @@ export function createByokAgent(options: ByokOptions): Agent {
           model,
           max_tokens: DECISION_MAX_TOKENS,
           output_config: { effort: EFFORT },
-          ...refusalFallback(model),
+          ...fallbackAndBetas(model, []),
           system: cachedSystem(DECISION_SYSTEM_PROMPT),
           tools,
           tool_choice: { type: 'auto', disable_parallel_tool_use: true },
@@ -144,13 +152,15 @@ export function createByokAgent(options: ByokOptions): Agent {
           model,
           max_tokens: REPORT_MAX_TOKENS,
           output_config: { effort: EFFORT },
-          ...refusalFallback(model),
+          ...fallbackAndBetas(model, [THINKING_PROGRESS_BETA]),
           system: cachedSystem(REPORT_SYSTEM_PROMPT),
           messages: [{ role: 'user', content: reportMessage(brief) }],
         });
         for await (const event of stream) {
           if (event.type === 'content_block_delta' && event.delta.type === 'text_delta')
             yield event.delta.text;
+          // Thinking is activity, not Report text: an empty chunk.
+          else if (isThinking(event)) yield '';
         }
         const final = await stream.finalMessage();
         if (final.stop_reason === 'refusal') throw new AgentFailure('refused');
@@ -162,6 +172,14 @@ export function createByokAgent(options: ByokOptions): Agent {
       }
     },
   };
+}
+
+// The thinking block opening, a progress frame or its closing signature.
+function isThinking(event: Anthropic.Beta.BetaRawMessageStreamEvent): boolean {
+  if (event.type === 'content_block_start') return event.content_block.type === 'thinking';
+  if (event.type === 'content_block_delta')
+    return event.delta.type === 'thinking_delta' || event.delta.type === 'signature_delta';
+  return false;
 }
 
 // How long the service asked us to wait, from `retry-after-ms` or `retry-after`

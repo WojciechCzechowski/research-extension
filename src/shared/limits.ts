@@ -19,7 +19,7 @@ export const TIMEOUTS = {
   searchMs: 10_000, // a search: the Step fails with `search_unavailable`
   pageMs: 10_000, // fetching a page: the request is cancelled and the Step fails with `page_timeout`
   tabMs: 15_000, // rendering a page in a tab (ticket 16): the Step fails with `page_timeout`
-  reportSilenceMs: 30_000, // the Report stream sending no text: the Run fails with `agent_timeout`
+  reportSilenceMs: 30_000, // the Report stream sending no text or thinking progress: the Run fails with `agent_timeout`
 } as const;
 
 // The whole of reading a page: the fetch, then a tab if the fetch found too little.

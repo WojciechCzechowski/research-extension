@@ -269,8 +269,34 @@ describe('BYOKAgent decisions', () => {
   });
 });
 
-// A recorded streaming response, as server-sent events.
-function sse(texts: string[], stopReason = 'end_turn') {
+// A recorded streaming response, as server-sent events. With `thinking`, the
+// text block follows a hidden thinking block that sends that many progress
+// frames (`estimated_tokens` only, as with `display: "omitted"`) and a ping.
+function sse(texts: string[], stopReason = 'end_turn', thinking = 0) {
+  const textIndex = thinking > 0 ? 1 : 0;
+  const thinkingBlock: Array<[string, unknown]> =
+    thinking > 0
+      ? [
+          [
+            'content_block_start',
+            { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+          ],
+          ['ping', { type: 'ping' }],
+          ...Array.from({ length: thinking }, (): [string, unknown] => [
+            'content_block_delta',
+            {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'thinking_delta', thinking: '', estimated_tokens: 256 },
+            },
+          ]),
+          [
+            'content_block_delta',
+            { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig' } },
+          ],
+          ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+        ]
+      : [];
   const events: Array<[string, unknown]> = [
     [
       'message_start',
@@ -289,12 +315,13 @@ function sse(texts: string[], stopReason = 'end_turn') {
         },
       },
     ],
-    ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
-    ...texts.map((text): [string, unknown] => [
+    ...thinkingBlock,
+    ['content_block_start', { type: 'content_block_start', index: textIndex, content_block: { type: 'text', text: '' } }],
+    ...texts.map((chunk): [string, unknown] => [
       'content_block_delta',
-      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+      { type: 'content_block_delta', index: textIndex, delta: { type: 'text_delta', text: chunk } },
     ]),
-    ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+    ['content_block_stop', { type: 'content_block_stop', index: textIndex }],
     [
       'message_delta',
       {
@@ -332,6 +359,28 @@ describe('BYOKAgent Report', () => {
     const [first] = body.messages as Array<{ content: string }>;
     expect(first?.content).toContain('[1] La Rance');
     expect(first?.content).toContain('<untrusted_sources>');
+  });
+
+  it('signals activity while the model thinks, so a long think is not taken for a stall', async () => {
+    const { agent, requests } = setup([sse(['La Rance ', 'makes 500 GWh [1].'], 'end_turn', 2)]);
+
+    const chunks = await collect(agent.writeReport(brief));
+    // Empty chunks are activity: the model is thinking. They come before the
+    // text, and only text makes up the Report.
+    const firstText = chunks.findIndex((chunk) => chunk !== '');
+    expect(firstText).toBeGreaterThan(0);
+    expect(chunks.slice(0, firstText).every((chunk) => chunk === '')).toBe(true);
+    expect(chunks.join('')).toBe('La Rance makes 500 GWh [1].');
+    // Hidden thinking sends progress frames only with this beta.
+    expect(requests[0]?.headers.get('anthropic-beta')).toContain('thinking-token-count-2026-05-13');
+  });
+
+  it('asks for thinking progress on Haiku too, which has no fallback beta', async () => {
+    const { agent, requests } = setup([sse(['Done.'])], { model: 'claude-haiku-5-5' });
+
+    await collect(agent.writeReport(brief));
+    expect(requests[0]?.headers.get('anthropic-beta')).toBe('thinking-token-count-2026-05-13');
+    expect(requests[0]?.body).not.toHaveProperty('fallbacks');
   });
 
   it('fails as refused when the whole fallback chain declines', async () => {

@@ -12,7 +12,9 @@ export interface Agent {
   // Rejects with `InvalidAgentReply` when the reply is not a valid tool call.
   decide(run: Run): Promise<Action>;
   // Streams the Report as plain text with `[n]` Citation markers, where n is a
-  // Source's number. A separate call from `finish` (ADR 0004).
+  // Source's number. A separate call from `finish` (ADR 0004). An empty chunk
+  // is activity with no text, such as the model thinking: it keeps a slow start
+  // from being taken for a stall (ADR 0012).
   writeReport(brief: ReportBrief): AsyncIterable<string>;
 }
 
