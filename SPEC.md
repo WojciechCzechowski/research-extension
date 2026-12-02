@@ -10,7 +10,7 @@ There is a second, audience-specific problem. This prototype exists to show, end
 
 ## Solution
 
-A Manifest V3 browser extension with a side panel. The user types a research question and starts a **Run**. The extension does the browsing itself: it searches, reads pages without disturbing the user's tabs, and extracts their text. An **Agent** decides each next **Action** and keeps **Notes** on what it learned. The user watches each **Step** appear live with its takeaway. When the research is done (or stopped by the user or a limit), a **Report** streams into the panel with numbered **Citations** that point to their **Sources**. The Report can be opened full-width and saved as PDF or Markdown. Every Run is saved and can be reopened from a history list. Runs survive the panel being closed, the service worker being stopped, and the network dropping out.
+A Manifest V3 browser extension with a side panel. The user types a research question and starts a **Run**. The extension does the browsing itself: it searches, reads pages without disturbing the user's tabs, and extracts their text. An **Agent** decides each next **Action** and keeps **Notes** on what it learned. The user watches each **Step** appear live with its takeaway. When the research is done (or stopped by the user or a limit), a **Report** is written and appears in the panel once it is complete, with numbered **Citations** that point to their **Sources**. The Report can be opened full-width and saved as PDF or Markdown. Every Run is saved and can be reopened from a history list. Runs survive the panel being closed, the service worker being stopped, and the network dropping out.
 
 It works in two modes:
 - **Mock mode** (default, needs no key): a scripted Agent in a deterministic fake web. Four selectable scenarios show the happy path and the main failure paths.
@@ -28,7 +28,7 @@ It works in two modes:
 6. As a researcher, I want each finished Step to show the Agent's Note for it, so that I can follow what was learned, not just what was clicked.
 7. As a researcher, I want failed Steps shown with an icon and a plain-language reason ("✕ Blocked: the site refused access"), so that I understand what happened without relying on colour.
 8. As a researcher, I want the Run to carry on when a single page fails, so that one bad site doesn't ruin the research.
-9. As a researcher, I want a message when a Step takes longer than about 20 seconds ("Taking longer than usual. You can wait or write the report now"), so that a slow step never looks like a frozen one.
+9. As a researcher, I want a message when a Step takes longer than about 20 seconds ("Taking longer than usual. You can wait or write the report now"), so that a slow step never looks like a frozen one. The same goes for writing the Report, measured against what is usual for the model writing it ("Still writing the report. This can take a couple of minutes. You can wait or cancel.").
 10. As a researcher, I want to see progress against the limits (e.g. "Page 3 of 8"), so that I know roughly how long is left.
 11. As a researcher, I want to close the side panel and reopen it without losing anything, so that I can do other things while the Run works.
 12. As a researcher, I want my own tabs left alone while the Run reads pages, so that the research doesn't disrupt my work.
@@ -50,7 +50,7 @@ It works in two modes:
 
 ### The Report
 
-25. As a researcher, I want the Report to stream into the panel as it is written, so that I can start reading immediately.
+25. As a researcher, I want the Report to appear complete, in one go, when it is ready, with the Steps still readable while it is written, so that the text never jumps around under me and I never read a half-written Report (ADR 0013).
 26. As a researcher, I want numbered Citations in the Report that link to a Sources list, so that I can check where each claim came from.
 27. As a researcher, I want a Citation to show the source's title and domain on hover or focus, so that I can judge it without leaving the text.
 28. As a researcher, I want each Source in the list to link to the original page (opening in a new tab) and back to where it was cited, so that I can move between claim and source easily.
@@ -87,7 +87,7 @@ It works in two modes:
 ### Accessibility
 
 49. As a screen-reader user, I want short phase updates announced ("Searching", "Reading page 3 of 8", "Writing report"), so that I know progress without being flooded by every Note.
-50. As a screen-reader user, I want the Report announced once when it's ready ("Report ready, 6 sources") rather than read out as it streams, so that I can read it when I choose.
+50. As a screen-reader user, I want the Report announced once when it's ready ("Report ready, 6 sources") rather than while it is being written, so that I can read it when I choose.
 51. As a screen-reader user, I want fatal errors announced immediately, so that I know action is needed.
 52. As a screen-reader user, I want focus never moved for me, with a "Go to report" control instead (shown when keyboard focus reaches it, like a skip link), so that I'm not pulled away from what I'm doing.
 53. As a screen-reader user, I want Citations announced with their source's title, so that "[3]" is meaningful.
@@ -127,7 +127,7 @@ It works in two modes:
   - `search` with `query`
   - `open_page` with `url`
   - `finish` with `language` (BCP-47 tag of the Report's language) and optionally the URLs of the Sources it considers most important.
-- `finish` only ends the research; the Report is written by a separate streamed call.
+- `finish` only ends the research; the Report is written by a separate streamed call. The stream stays inside the engine, which saves the Report once, when it is complete (ADR 0013).
 - Requests use `tool_choice: auto`, `disable_parallel_tool_use: true`, `strict: true` on every tool, and a system prompt requiring exactly one tool call. A reply with no tool call, or one that fails validation, is retried once; a second failure fails the Run with `invalid_agent_reply`.
 - Each decision is a fresh, single-message request (ADR 0010) containing the question, earlier Steps as Action plus Note, and the full text of only the latest page, capped as a safety limit. Page text is wrapped in delimiters and marked untrusted. The stable prefix (system prompt and tools) is cached.
 - Report writing receives all Notes plus capped excerpts of the Sources and streams plain text with `[n]` Citation markers.
@@ -144,7 +144,7 @@ It works in two modes:
 - **Discovered URL check:** an `open_page` URL must match one of this Run's search results, compared after dropping the fragment and lowercasing the host, with the query string matching exactly. Otherwise the Step fails with `url_not_allowed`. Links found inside pages are not followed.
 - Excluded domains: a user-editable list with defaults (mail, banking, the user's Google account).
 
-### Run lifecycle (ADRs 0006, 0008, 0012)
+### Run lifecycle (ADRs 0006, 0008, 0012, 0013)
 - States: `running`, `writing`, `done`, `cancelled`, `failed`, `interrupted`, `paused`. Only one active Run at a time.
 - The lifecycle is one pure transition function over discriminated unions with an exhaustive switch.
 
@@ -163,6 +163,7 @@ It works in two modes:
 | `failed` | Resume (retryable errors only) | phase it was in |
 
 - The Run records which phase it was in when it stopped.
+- Every Run records the Agent that works on it, set at Start: `{ mode: 'mock', scenario }` or `{ mode: 'byok', model }`. A `writing` Run records `writingStartedAt`, set on `finish` and again when a Run resumes into writing. A Run has a `report` only once it is `done`; a Run that leaves `writing` any other way keeps no partial Report.
 - Each Step is saved as `pending` before its Action runs, then updated with its result or failure. On service-worker start, `pending` Steps are run again (every Action only reads, so this is safe); an interrupted report-writing step starts over.
 - While a Run is active, a recurring alarm (~30s) wakes the service worker to continue it. On browser start, active Runs become `interrupted`.
 
@@ -177,29 +178,29 @@ It works in two modes:
 
 ### Storage and messaging (ADR 0007)
 - Each Run has a `schemaVersion`. A Run that fails validation on read is listed as "This run can't be displayed" and never breaks the history list.
-- During streaming, Report saves are throttled to about every 150 ms.
+- The Report is saved once, when it is complete; nothing is saved while it is written (ADR 0013). Runs are at `schemaVersion` 2; Runs from earlier builds are listed as damaged, with no migration.
 - Commands from the UI: `start`, `cancel`, `writeNow`, `resume`, sent one way. The UI updates from `chrome.storage.onChanged`.
 - The question draft is saved to `chrome.storage.session` as the user types.
 - The API key is stored in `chrome.storage.session` by default and in `chrome.storage.local` only if "Remember key on this device" is ticked. Never `chrome.storage.sync`.
 
 ### UI
-- Side panel views: the research view (question form, live Step list, Report), the History view and the Settings view. The panel shows one at a time. A History button in the panel header opens the History view, which moves focus to its heading; its Back button returns focus to the History button, and opening a past Run returns to the research view with focus on that Run's question. Once a Run is writing its Report or done, its Step list folds under a summary ("Research steps", with the Step and page counts) so the Report leads; the user can unfold it. A gear button named "Settings" in the panel header opens the Settings view, which moves focus to its heading; its Back button returns to the research view and moves focus back to the gear button. A Run keeps going while Settings is open, and the status region keeps announcing it. Settings stay in the side panel rather than a browser options page, so a reviewer can switch Mock scenario between Runs and an invalid key is reported next to the key field; the research view then says to open Settings to fix it. Above the question, one line says what the next Run will use: the mode, and the Mock scenario (Mock mode) or the model (own-key mode).
+- Side panel views: the research view (question form, live Step list, Report), the History view and the Settings view. The panel shows one at a time. A History button in the panel header opens the History view, which moves focus to its heading; its Back button returns focus to the History button, and opening a past Run returns to the research view with focus on that Run's question. While the Report is written, the Step list stays open and the Report section holds one line, "Writing report from n sources…"; if writing goes on longer than the threshold for the Run's Agent (`SLOW_WRITING_MS`: per model in own-key mode, short in Mock mode so it can be shown), a message says it is still writing and offers Cancel. Once the Run is done, its Step list folds under a summary ("Research steps", with the Step and page counts) and the complete Report appears in the same change, so the Report leads; the user can unfold the Steps. "Go to report" is offered only once the Report is there. A gear button named "Settings" in the panel header opens the Settings view, which moves focus to its heading; its Back button returns to the research view and moves focus back to the gear button. A Run keeps going while Settings is open, and the status region keeps announcing it. Settings stay in the side panel rather than a browser options page, so a reviewer can switch Mock scenario between Runs and an invalid key is reported next to the key field; the research view then says to open Settings to fix it. Above the question, one line says what the next Run will use: the mode, and the Mock scenario (Mock mode) or the model (own-key mode).
 - Each section, and the Settings view, has its own error boundary. If Report rendering fails, the plain text is shown with a Copy button.
 - Report rendering converts model output into React elements (paragraphs, headings, lists, Citations); it never injects HTML. Headings are rebased so the Report starts one level below the heading it sits under (`h3` in the side panel, under its `h2` "Report") with no skipped levels. The container's `lang` comes from `finish`.
 - Citations are in-page links to the Sources list, named "Source n: <title>", with a hover/focus preview (title and domain) that can be dismissed with Esc and hovered over (WCAG 1.4.13). Each Source links to the page (marked "opens in new tab") and back to its Citation.
 - The full-report page reads the Run by id. PDF is produced by the browser's print dialog with a print stylesheet; Markdown is a download.
 - A browser notification is shown when a Run finishes while the panel is closed.
 
-### Accessibility (ADR 0011)
+### Accessibility (ADRs 0011, 0013)
 - Target: WCAG 2.2 AA.
-- Step list: `role="log"` that doesn't announce. One visually hidden polite status region announces short phase changes, at most once every ~3s. The Report is `aria-busy` while streaming and announced once when ready. Fatal errors use `role="alert"`. Focus is never moved automatically.
+- Step list: `role="log"` that doesn't announce. One visually hidden polite status region announces short phase changes, at most once every ~3s. The Report section is `aria-busy` while the Report is written and announced once when ready. Fatal errors use `role="alert"`. Focus is never moved automatically.
 - Native elements only. Cancel confirmation in a native `<dialog>`. A `commands` shortcut opens the panel; Cmd/Ctrl+Enter starts a Run.
 - Status shown with icon and text; AA contrast in light and dark mode; visible `:focus-visible` ring; `prefers-reduced-motion` respected; reflow at 200% zoom in a ~360px panel; targets at least 24×24px; form errors linked with `aria-invalid` and `aria-describedby`.
 
 ### Mock mode
 - A complete fake world: MockAgent, mock search, and fixture pages bundled with the extension. Deterministic and works offline.
 - Scenarios:
-  - **Happy path:** 2 searches, 4 pages (one returns 403), then a streamed Report with Citations.
+  - **Happy path:** 2 searches, 4 pages (one returns 403), then a Report with Citations, shown when complete.
   - **Prompt injection:** a fixture page hides an instruction to open an attacker URL with data in the query string. The attempt fails with `url_not_allowed` and the Run continues.
   - **Invalid reply:** the Agent replies with text instead of a tool call, is retried once, and recovers.
   - **Rate limited:** three 429s lead to `failed` (retryable) with Resume.

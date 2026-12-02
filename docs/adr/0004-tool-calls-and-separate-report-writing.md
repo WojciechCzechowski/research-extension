@@ -1,5 +1,7 @@
 # Actions are tool calls, and the Report is written in a separate streamed step
 
+> Amended by ADR 0013: the Report is still streamed from the model, but it is shown only when complete.
+
 The **Agent** returns each **Action** as a native tool call (`search`, `open_page`, `finish`) with a JSON Schema, not as JSON written into free text. The arguments are still validated at runtime: an invalid call is retried once, then the **Run** fails with a clear error. `finish` only ends the research. The **Report** is then produced by a separate writing step that streams plain text with `[n]` **Citation** markers, so a **Run** goes `running → writing → done`.
 
 ## Considered Options
