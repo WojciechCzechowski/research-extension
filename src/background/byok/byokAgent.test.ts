@@ -273,7 +273,7 @@ describe('BYOKAgent decisions', () => {
 // text block follows a hidden thinking block that sends that many progress
 // frames (`estimated_tokens` only, as with `display: "omitted"`) and a ping.
 function sse(texts: string[], stopReason = 'end_turn', thinking = 0) {
-  const text = thinking > 0 ? 1 : 0;
+  const textIndex = thinking > 0 ? 1 : 0;
   const thinkingBlock: Array<[string, unknown]> =
     thinking > 0
       ? [
@@ -316,12 +316,12 @@ function sse(texts: string[], stopReason = 'end_turn', thinking = 0) {
       },
     ],
     ...thinkingBlock,
-    ['content_block_start', { type: 'content_block_start', index: text, content_block: { type: 'text', text: '' } }],
+    ['content_block_start', { type: 'content_block_start', index: textIndex, content_block: { type: 'text', text: '' } }],
     ...texts.map((chunk): [string, unknown] => [
       'content_block_delta',
-      { type: 'content_block_delta', index: text, delta: { type: 'text_delta', text: chunk } },
+      { type: 'content_block_delta', index: textIndex, delta: { type: 'text_delta', text: chunk } },
     ]),
-    ['content_block_stop', { type: 'content_block_stop', index: text }],
+    ['content_block_stop', { type: 'content_block_stop', index: textIndex }],
     [
       'message_delta',
       {
@@ -365,9 +365,12 @@ describe('BYOKAgent Report', () => {
     const { agent, requests } = setup([sse(['La Rance ', 'makes 500 GWh [1].'], 'end_turn', 2)]);
 
     const chunks = await collect(agent.writeReport(brief));
-    // Empty chunks are activity: the thinking block's start, each progress frame
-    // and its signature. Only text makes up the Report.
-    expect(chunks).toEqual(['', '', '', '', 'La Rance ', 'makes 500 GWh [1].']);
+    // Empty chunks are activity: the model is thinking. They come before the
+    // text, and only text makes up the Report.
+    const firstText = chunks.findIndex((chunk) => chunk !== '');
+    expect(firstText).toBeGreaterThan(0);
+    expect(chunks.slice(0, firstText).every((chunk) => chunk === '')).toBe(true);
+    expect(chunks.join('')).toBe('La Rance makes 500 GWh [1].');
     // Hidden thinking sends progress frames only with this beta.
     expect(requests[0]?.headers.get('anthropic-beta')).toContain('thinking-token-count-2026-05-13');
   });

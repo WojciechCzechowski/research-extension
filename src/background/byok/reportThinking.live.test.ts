@@ -2,18 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { TIMEOUTS } from '../../shared/limits';
 import { models, type Model } from '../../shared/settings';
 import type { ReportBrief } from '../interfaces';
+import Anthropic from '@anthropic-ai/sdk';
 import { createByokAgent } from './byokAgent';
+import { REPORT_SYSTEM_PROMPT, reportMessage } from './prompts';
 
-// A measurement against the real API, not part of `npm test` (ticket 25). It
-// writes one Report per model through the real own-key Agent and prints how
-// long each took to send its first activity, its first thinking progress and
-// its first text, and the longest wait between two chunks. It costs a few
-// cents and needs your own key:
+// A measurement against the real API, not part of `npm test` (ticket 25). For
+// each model it writes the Report twice and prints the timings:
+// - the plain request, without the thinking-progress beta, as the SDK streams
+//   it: time to the first event of any kind, to the first text, and the
+//   longest wait between two events before the text. This is what the Report
+//   stream looked like before ticket 25.
+// - through the real own-key Agent, beta on: the longest wait between two
+//   chunks, which must stay under the silence timeout. A model that rejects
+//   the beta fails here.
+// It costs well under a dollar and needs your own key:
 //
 //   MEASURE_REPORT_THINKING=1 ANTHROPIC_API_KEY=sk-ant-... npx vitest run reportThinking.live
-//
-// It fails when a model goes quiet for longer than the silence timeout, or
-// rejects the request (an unsupported beta would show up here).
 
 // Tests run under Node, but the project has no Node types.
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -49,46 +53,72 @@ const brief: ReportBrief = {
   ],
 };
 
+const seconds = (ms: number | undefined) => (ms === undefined ? '-' : `${(ms / 1000).toFixed(1)}s`);
+
+// Times a stream of items: the first one, the first that `isText`, and the
+// longest wait between two items before that text.
+async function timed<T>(items: AsyncIterable<T>, isText: (item: T) => boolean) {
+  const start = performance.now();
+  let last = start;
+  let first: number | undefined;
+  let firstText: number | undefined;
+  let longestGapBeforeText = 0;
+  let longestGap = 0;
+  for await (const item of items) {
+    const now = performance.now();
+    longestGap = Math.max(longestGap, now - last);
+    if (firstText === undefined) longestGapBeforeText = Math.max(longestGapBeforeText, now - last);
+    last = now;
+    first ??= now - start;
+    if (firstText === undefined && isText(item)) firstText = now - start;
+  }
+  return { first, firstText, longestGapBeforeText, longestGap, total: performance.now() - start };
+}
+
 describe.skipIf(!enabled)('Report thinking against the real API', () => {
   it.each(models)(
     '%s keeps the Report stream active',
     async (model: Model) => {
+      const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 0 });
+      const plain = await timed(
+        client.messages.stream({
+          model,
+          max_tokens: 32_000,
+          output_config: { effort: 'medium' },
+          system: REPORT_SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: reportMessage(brief) }],
+        }),
+        (event) => event.type === 'content_block_delta' && event.delta.type === 'text_delta',
+      );
+      console.log(
+        `${model} without the beta: first event ${seconds(plain.first)}, first text ${seconds(plain.firstText)}, ` +
+          `longest gap before text ${seconds(plain.longestGapBeforeText)}, total ${seconds(plain.total)}`,
+      );
+
       const agent = createByokAgent({
         settings: async () => ({ apiKey, model }),
         reportKeyProblem: async (problem) => {
           throw new Error(`Key problem: ${problem}`);
         },
       });
-      const start = performance.now();
-      let last = start;
-      let firstChunk: number | undefined;
-      let firstThinking: number | undefined;
-      let firstText: number | undefined;
-      let longestGap = 0;
-      let thinkingChunks = 0;
-      let chars = 0;
-      for await (const chunk of agent.writeReport({ ...brief, runId: `measure-${model}` })) {
-        const now = performance.now();
-        longestGap = Math.max(longestGap, now - last);
-        last = now;
-        firstChunk ??= now - start;
-        if (chunk === '') {
-          thinkingChunks++;
-          firstThinking ??= now - start;
-        } else {
-          firstText ??= now - start;
-          chars += chunk.length;
-        }
-      }
-      const s = (ms: number | undefined) => (ms === undefined ? '-' : `${(ms / 1000).toFixed(1)}s`);
-      console.log(
-        `${model}: first activity ${s(firstChunk)}, first thinking ${s(firstThinking)}, ` +
-          `first text ${s(firstText)}, longest gap ${s(longestGap)}, ` +
-          `${thinkingChunks} thinking chunks, ${chars} chars, total ${s(performance.now() - start)}`,
+      let report = '';
+      const chunks = agent.writeReport({ ...brief, runId: `measure-${model}` });
+      const withBeta = await timed(
+        (async function* () {
+          for await (const chunk of chunks) {
+            report += chunk;
+            yield chunk;
+          }
+        })(),
+        (chunk) => chunk !== '',
       );
-      expect(chars).toBeGreaterThan(0);
-      expect(longestGap).toBeLessThan(TIMEOUTS.reportSilenceMs);
+      console.log(
+        `${model} through the Agent: first activity ${seconds(withBeta.first)}, first text ${seconds(withBeta.firstText)}, ` +
+          `longest gap ${seconds(withBeta.longestGap)}, total ${seconds(withBeta.total)}`,
+      );
+      expect(report.length).toBeGreaterThan(0);
+      expect(withBeta.longestGap).toBeLessThan(TIMEOUTS.reportSilenceMs);
     },
-    5 * 60_000,
+    10 * 60_000,
   );
 });

@@ -40,10 +40,11 @@ const RESPONSE_START_TIMEOUT_MS = TIMEOUTS.decisionMs;
 // A refused request is re-run on a fallback model inside the same call. Haiku
 // 5.5 has no server-side fallback, so its refusals end the Run straight away.
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
-// `extraBetas` are the request's other betas, sent alongside the fallback's.
-function refusalFallback(model: Model, extraBetas: string[] = []) {
-  if (model === 'claude-haiku-5-5') return extraBetas.length ? { betas: extraBetas } : {};
-  return { betas: [FALLBACK_BETA, ...extraBetas], fallbacks: 'default' as const };
+// The fallback where the model has one, and the betas a request needs: the
+// fallback's and any `others`.
+function fallbackAndBetas(model: Model, others: string[]) {
+  if (model === 'claude-haiku-5-5') return others.length ? { betas: others } : {};
+  return { betas: [FALLBACK_BETA, ...others], fallbacks: 'default' as const };
 }
 
 // Every model thinks before it writes, and the thinking is hidden by default,
@@ -123,7 +124,7 @@ export function createByokAgent(options: ByokOptions): Agent {
           model,
           max_tokens: DECISION_MAX_TOKENS,
           output_config: { effort: EFFORT },
-          ...refusalFallback(model),
+          ...fallbackAndBetas(model, []),
           system: cachedSystem(DECISION_SYSTEM_PROMPT),
           tools,
           tool_choice: { type: 'auto', disable_parallel_tool_use: true },
@@ -151,7 +152,7 @@ export function createByokAgent(options: ByokOptions): Agent {
           model,
           max_tokens: REPORT_MAX_TOKENS,
           output_config: { effort: EFFORT },
-          ...refusalFallback(model, [THINKING_PROGRESS_BETA]),
+          ...fallbackAndBetas(model, [THINKING_PROGRESS_BETA]),
           system: cachedSystem(REPORT_SYSTEM_PROMPT),
           messages: [{ role: 'user', content: reportMessage(brief) }],
         });
