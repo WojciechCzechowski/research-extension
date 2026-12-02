@@ -110,6 +110,7 @@ export function createRunEngine({
   web,
   store,
   clock,
+  network,
   limits: limitsSource = DEFAULT_LIMITS,
 }: RunEngineDeps) {
   // The Run this engine is working on, if any. Only one Run is active at a time.
@@ -222,6 +223,19 @@ export function createRunEngine({
     return outcome ?? undefined;
   }
 
+  // The browser is offline: the Run waits as `paused`, in the phase it was in,
+  // and continues by itself once it is back online (ADR 0012).
+  async function pause(run: WorkingRun): Promise<Run> {
+    const paused = transitionOrThrow(run, { type: 'goOffline' });
+    await store.saveRun(paused);
+    return paused;
+  }
+
+  // A connection error while the browser is offline is the network dropping,
+  // not a failure of the Run.
+  const lostConnection = (error: RunError) =>
+    error.code === 'connection_error' && !network.isOnline();
+
   async function fail(run: Run, error: RunError): Promise<Run> {
     run = transitionOrThrow(run, { type: 'fail', error });
     await store.saveRun(run);
@@ -273,10 +287,12 @@ export function createRunEngine({
     const last = run.steps.at(-1);
     if (run.status === 'running' && last?.status === 'pending') {
       run = await completeStep(run, last);
+      if (run.status === 'running' && !network.isOnline()) return pause(run);
       if (tripsBreaker(run.steps.at(-1))) return fail(run, runError('repeated_step_failures'));
       if (control.requested && run.status === 'running') return finishEarly(run, control.requested);
     }
     while (run.status === 'running') {
+      if (!network.isOnline()) return pause(run);
       // A retry after a rate limit waits for its time, unless the user ends the wait.
       const interrupted = await waitForRetry(run, control.stopped);
       if (interrupted) return finishEarly(run, interrupted);
@@ -290,7 +306,8 @@ export function createRunEngine({
       // A decision that is still being made gives way to Cancel or "Write report now".
       const decided = await Promise.race([decide(run, control), control.stopped]);
       if (typeof decided === 'string') return finishEarly(run, decided);
-      if (decided.type === 'failed') return fail(run, decided.error);
+      if (decided.type === 'failed')
+        return lostConnection(decided.error) ? pause(run) : fail(run, decided.error);
       if (decided.type === 'rateLimited') {
         run = afterRateLimit(run, decided.retryAfterMs);
         await store.saveRun(run);
@@ -307,6 +324,7 @@ export function createRunEngine({
       await store.saveRun(run);
 
       run = await completeStep(run, pending);
+      if (run.status === 'running' && !network.isOnline()) return pause(run);
       if (tripsBreaker(run.steps.at(-1))) return fail(run, runError('repeated_step_failures'));
       if (control.requested && run.status === 'running') return finishEarly(run, control.requested);
     }
@@ -326,6 +344,7 @@ export function createRunEngine({
   // due, until the Run is done, has failed or has been cancelled.
   async function writeReport(run: Run, control: InFlight): Promise<Run> {
     while (run.status === 'writing') {
+      if (!network.isOnline()) return pause(run);
       if (await waitForRetry(run, control.cancelled)) {
         run = transitionOrThrow(run, { type: 'cancel' });
         await store.saveRun(run);
@@ -381,10 +400,13 @@ export function createRunEngine({
           );
         } catch (error) {
           if (!(error instanceof AgentFailure)) throw error;
+          const failure = runError(error.code);
           return await stop(
             error.code === 'rate_limited'
               ? afterRateLimit(draft, error.retryAfterMs)
-              : transitionOrThrow(draft, { type: 'fail', error: runError(error.code) }),
+              : lostConnection(failure)
+                ? transitionOrThrow(draft, { type: 'goOffline' })
+                : transitionOrThrow(draft, { type: 'fail', error: failure }),
           );
         }
         if (next === 'cancelled') return await stop(transitionOrThrow(draft, { type: 'cancel' }));
@@ -393,6 +415,8 @@ export function createRunEngine({
             transitionOrThrow(draft, { type: 'fail', error: runError('agent_timeout') }),
           );
         if (next.done) break;
+        // The partial Report is dropped: it is written again once back online.
+        if (!network.isOnline()) return await stop(transitionOrThrow(draft, { type: 'goOffline' }));
         const chunk = next.value;
         // Text is arriving, so the retry the Run waited for is over.
         const { retry: _, ...rest } = draft;
@@ -503,6 +527,19 @@ export function createRunEngine({
       } catch (error) {
         inFlight = undefined;
         throw error;
+      }
+      // A `paused` Run continues once the browser is back online (checked on
+      // the keep-alive alarm); the circuit breaker's count starts afresh.
+      if (run?.status === 'paused' && network.isOnline() && !control.requested) {
+        run = transitionOrThrow(run, { type: 'backOnline' });
+        try {
+          await store.saveRun(run);
+        } catch (error) {
+          inFlight = undefined;
+          throw error;
+        }
+        await drive(run, control, true);
+        return;
       }
       if (run?.status !== 'running' && run?.status !== 'writing') {
         inFlight = undefined;

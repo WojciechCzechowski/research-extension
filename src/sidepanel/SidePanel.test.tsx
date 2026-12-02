@@ -370,6 +370,25 @@ describe('SidePanel', () => {
     });
   });
 
+  describe('a paused Run', () => {
+    it('says in text that it waits for the network and can still be cancelled', async () => {
+      const { storage, sentMessages } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'paused',
+        stoppedIn: { phase: 'running' },
+      });
+      render(<SidePanel />);
+
+      expect(await screen.findByText(/Paused: waiting for the network/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel Run' }));
+      const dialog = screen.getByRole('dialog', { name: 'Cancel this Run?' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Discard and cancel' }));
+      expect(sentMessages).toEqual([{ type: 'cancel' }]);
+    });
+  });
+
   describe('resuming a Run', () => {
     it('explains an interrupted Run and sends resume for it', async () => {
       const { storage, sentMessages } = installFakeChrome();

@@ -95,7 +95,7 @@ export interface Clock {
 
 export type Timer = { expired: Promise<void>; cancel(): void };
 
-// Not used by the engine yet: the `paused` state arrives in ticket 12.
+// Whether the browser is online. The engine pauses a Run while it is not.
 export interface Network {
   isOnline(): boolean;
 }
