@@ -6,6 +6,8 @@ import {
   MOCK_SCENARIO_KEY,
   MODE_KEY,
   MODEL_KEY,
+  EXCLUDED_DOMAINS_KEY,
+  excludedDomainsOf,
   mockScenarioOf,
   modelOf,
   modeOf,
@@ -23,6 +25,8 @@ import { recoverOnStart } from './recovery';
 import { createStorageStore } from './store';
 import { systemClock } from './systemClock';
 import { offscreenParser } from './web/offscreenParser';
+import { withTabCleanup } from './web/tabCleanup';
+import { createTabFallback } from './web/tabFallback';
 import { createRealWeb } from './web/realWeb';
 import type { Web } from './interfaces';
 
@@ -38,7 +42,18 @@ async function chosenLimits() {
 
 // The real web in own-key mode, the fake one otherwise; chosen at each call.
 const mockWeb = createMockWeb(systemClock);
-const realWeb = createRealWeb(offscreenParser);
+// Pages the fetch could not read are rendered in a tab, never on an Excluded domain (ticket 16).
+const tabFallback = createTabFallback(
+  {
+    tabs: chrome.tabs,
+    tabGroups: chrome.tabGroups,
+    scripting: chrome.scripting,
+    storage: chrome.storage.session,
+  },
+  systemClock,
+  async () => excludedDomainsOf((await chrome.storage.local.get(EXCLUDED_DOMAINS_KEY))[EXCLUDED_DOMAINS_KEY]),
+);
+const realWeb = createRealWeb(offscreenParser, undefined, tabFallback);
 async function chosenWeb(): Promise<Web> {
   return modeOf((await chrome.storage.local.get(MODE_KEY))[MODE_KEY]) === 'ownKey' ? realWeb : mockWeb;
 }
@@ -52,7 +67,7 @@ const panel = createPanelPresence(chrome.runtime);
 // A Run that ends while the panel is closed shows a notification; clicking it
 // opens the side panel (ticket 19).
 const store = withFinishNotification(
-  createStorageStore(chrome.storage.local),
+  withTabCleanup(createStorageStore(chrome.storage.local), tabFallback.removeGroup),
   {
     show: ({ id, title, message }) =>
       void chrome.notifications

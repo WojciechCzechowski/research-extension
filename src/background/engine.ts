@@ -6,6 +6,7 @@ import {
   MAX_RATE_LIMIT_RETRIES,
   RATE_LIMIT_BACKOFF_MS,
   REPORT_SAVE_INTERVAL_MS,
+  PAGE_STEP_MS,
   TIMEOUTS,
   type Limits,
 } from '../shared/limits';
@@ -135,7 +136,7 @@ export function createRunEngine({
         return { type: 'search', results };
       }
       case 'open_page': {
-        const page = await within(web.readPage(action.url), TIMEOUTS.pageMs);
+        const page = await within(web.readPage(action.url), PAGE_STEP_MS);
         if (page === TIMED_OUT) throw new WebFailure('page_timeout');
         return { type: 'page', ...page };
       }

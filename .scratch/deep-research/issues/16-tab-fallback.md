@@ -4,11 +4,11 @@
 
 **Blocked by:** 13 (Settings), 15 (Real Web)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Triggered when fetched-and-extracted text is shorter than about 500 characters
-- [ ] Page opens in an inactive tab inside one collapsed "Research" tab group; the user's own tabs are untouched
-- [ ] Text is extracted via a single injected script (no content script); ~15s timeout
-- [ ] Never used for Excluded domains
-- [ ] The group is removed when the Run ends, whatever the final status
-- [ ] Manual check with a page that needs JavaScript to render
+- [x] Triggered when fetched-and-extracted text is shorter than about 500 characters
+- [x] Page opens in an inactive tab inside one collapsed "Research" tab group; the user's own tabs are untouched
+- [x] Text is extracted via a single injected script (no content script); ~15s timeout
+- [x] Never used for Excluded domains
+- [x] The group is removed when the Run ends, whatever the final status
+- [ ] Manual (left for the user) check with a page that needs JavaScript to render

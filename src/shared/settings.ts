@@ -125,6 +125,18 @@ export function excludedDomainsOf(stored: unknown): readonly string[] {
   return isDomainList(stored) ? stored : DEFAULT_EXCLUDED_DOMAINS;
 }
 
+// Whether a URL is on an Excluded domain or one of its subdomains. A URL that
+// cannot be read counts as excluded: when in doubt, no logged-in tab.
+export function isExcludedUrl(url: string, domains: readonly string[]): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/\.$/, '');
+  } catch {
+    return true;
+  }
+  return domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
 // One domain per line. Accepts a pasted URL or a leading "www.", lower-cases,
 // and drops blanks and repeats. Lines that aren't domains come back as errors.
 export function parseDomainLines(text: string): { domains: string[]; invalid: string[] } {
