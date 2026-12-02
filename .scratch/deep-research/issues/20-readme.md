@@ -2,7 +2,7 @@
 
 **What to build:** A reviewer opens the repository and, before any technical detail, understands the overall picture: how a person researches, and the agent loop as the same process. They then see why this lives in a browser, how the design is split, what the Action contract and Run lifecycle look like, how failures are handled, and which trade-offs were made, with links to the ADRs for the reasons. They can load the extension in Mock mode in under a minute by following it. The README describes only what the extension actually does at the time of writing.
 
-**Blocked by:** 01–19. If ticket 16 (tab fallback) or 19 (notification) is cut, this ticket no longer waits for it.
+**Blocked by:** 01–19 and 21. If ticket 16 (tab fallback) or 19 (notification) is cut, this ticket no longer waits for it.
 
 **Status:** ready-for-agent
 
