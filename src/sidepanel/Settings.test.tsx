@@ -93,12 +93,20 @@ describe('Settings: API key storage', () => {
     const areas = { session, local: storage };
     expect(await loadApiKey(areas as never)).toBe(KEY);
 
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Remember key on this device' }));
+    // The box shows the saved key is remembered once that has been read;
+    // only then does a click untick it.
+    const remember = await screen.findByRole('checkbox', { name: 'Remember key on this device' });
+    await waitFor(() => expect(remember).toHaveProperty('checked', true));
+    fireEvent.click(remember);
     fireEvent.change(screen.getByLabelText('Anthropic API key'), { target: { value: `${KEY}2` } });
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
 
-    await waitFor(async () => expect((await session.get(API_KEY_KEY))[API_KEY_KEY]).toBe(`${KEY}2`));
-    expect(await storage.get(API_KEY_KEY)).toEqual({});
+    // The key is written to session before it is removed from local, so wait
+    // for both rather than checking local between the two writes.
+    await waitFor(async () => {
+      expect((await session.get(API_KEY_KEY))[API_KEY_KEY]).toBe(`${KEY}2`);
+      expect(await storage.get(API_KEY_KEY)).toEqual({});
+    });
   });
 
   it('removes the key from both areas', async () => {
@@ -107,8 +115,10 @@ describe('Settings: API key storage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove key' }));
 
-    await waitFor(async () => expect(await session.get(API_KEY_KEY)).toEqual({}));
-    expect(await storage.get(API_KEY_KEY)).toEqual({});
+    await waitFor(async () => {
+      expect(await session.get(API_KEY_KEY)).toEqual({});
+      expect(await storage.get(API_KEY_KEY)).toEqual({});
+    });
   });
 
   it('links an error to a key that is not a key, and saves nothing', async () => {

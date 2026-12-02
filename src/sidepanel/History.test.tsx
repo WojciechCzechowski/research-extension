@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run } from '../shared/run';
 import { installFakeChrome } from '../test/fakeChrome';
@@ -26,13 +26,15 @@ const older: Run = {
 const newer: Run = { ...base, id: 'new', question: 'Newer question', status: 'cancelled' };
 
 async function seed() {
-  const { storage } = installFakeChrome();
+  const fake = installFakeChrome();
+  const { storage } = fake;
   await storage.set({
     [RUN_INDEX_KEY]: ['old', 'broken', 'new'],
     [runKey('old')]: older,
     [runKey('broken')]: { ...older, id: 'broken', schemaVersion: 99 },
     [runKey('new')]: newer,
   });
+  return fake;
 }
 
 describe('History', () => {
@@ -68,6 +70,35 @@ describe('History', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to the latest Run' }));
     await waitFor(() => expect(screen.queryByText('Searching: old query')).toBeNull());
+  });
+
+  it('keeps a Run reopened before the panel has read which Run is the latest', async () => {
+    const { storage } = await seed();
+    // The panel's first read of the Run index (when it opens) lands only after
+    // the user has already reopened a Run from History.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const get = storage.get.bind(storage);
+    let holding = true;
+    storage.get = async (keys) => {
+      if (keys === RUN_INDEX_KEY && holding) await released;
+      return get(keys);
+    };
+    render(<SidePanel />);
+    holding = false;
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Older question' }));
+    await screen.findByText('Searching: old query');
+
+    // Let the delayed read land and the panel settle on it.
+    await act(async () => {
+      release();
+      await released;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByText('Searching: old query')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to the latest Run' })).toBeTruthy();
   });
 
   it('is its own view: it replaces the research view, takes focus, and Back returns focus to the History button', async () => {

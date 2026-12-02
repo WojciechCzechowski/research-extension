@@ -86,10 +86,18 @@ export function SidePanel() {
   // Commands are one-way, so the question stays in the field until its Run
   // appears: if the Run does not start, the user has not lost what they typed.
   const startSent = useRef(false);
-  // A newly started Run is what the user wants to see.
+  // A newly started Run is what the user wants to see. Reading the latest
+  // Run's id when the panel opens is not a new Run: a Run reopened from
+  // History before that read lands must stay open.
+  const shownRunId = useRef<string>(undefined);
   useEffect(() => {
-    setOpenedId(undefined);
-    setComposing(undefined);
+    const previous = shownRunId.current;
+    shownRunId.current = latestRunId;
+    if (latestRunId === undefined || latestRunId === previous) return;
+    if (previous !== undefined) {
+      setOpenedId(undefined);
+      setComposing(undefined);
+    }
     if (startSent.current) {
       startSent.current = false;
       setQuestion("");
