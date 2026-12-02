@@ -5,7 +5,7 @@ import { TIMEOUTS } from '../../shared/limits';
 import { fakeTabBrowser, timeoutClock } from '../../test/fakeTabBrowser';
 import { WebFailure } from '../interfaces';
 import { createRealWeb, SEARCH_URL, type HtmlParser, type TabRenderer } from './realWeb';
-import { createTabFallback } from './tabFallback';
+import { createTabFallback, GROUP_TITLE } from './tabFallback';
 import article from '../../offscreen/samples/article.html?raw';
 import challenge from '../../offscreen/samples/ddg-challenge.html?raw';
 import noResults from '../../offscreen/samples/ddg-no-results.html?raw';
@@ -171,8 +171,15 @@ describe('real search in a real tab fallback', () => {
 
   it('opens the results page inactive in the "Research" group, and closes the tab', async () => {
     const fake = fakeTabBrowser({ script: () => sample('ddg-results.html') });
+    let groupDuringScript: unknown;
+    const execute = fake.browser.scripting.executeScript;
+    fake.browser.scripting.executeScript = async (injection) => {
+      groupDuringScript = [...fake.groups.values()][0];
+      return execute(injection);
+    };
     expect(await searchWith(fake).search('tides')).toHaveLength(3);
     expect(fake.created).toEqual([{ url: `${SEARCH_URL}?q=tides`, active: false }]);
+    expect(groupDuringScript).toEqual({ title: GROUP_TITLE, collapsed: true });
     expect(fake.tabs.size).toBe(0);
   });
 

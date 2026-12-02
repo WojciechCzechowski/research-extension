@@ -70,6 +70,12 @@ async function readLiveDom(minChars: number, maxChars: number, waitMs: number): 
   return { title: document.title.trim() || location.hostname, text: text.slice(0, maxChars) };
 }
 
+const isPage = (value: unknown): value is Page =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as Page).title === 'string' &&
+  typeof (value as Page).text === 'string';
+
 // Runs inside the page: the live document's HTML, after its scripts have run.
 function readLiveHtml(): string {
   return document.documentElement.outerHTML;
@@ -139,6 +145,17 @@ export function createTabFallback(
     }
   }
 
+  // Runs one self-contained function in the tab. What comes back crossed from
+  // the page, so the caller checks its shape.
+  async function inject<Args extends unknown[]>(
+    tabId: number,
+    func: (...args: Args) => unknown,
+    args: Args,
+  ): Promise<unknown> {
+    const [injection] = await browser.scripting.executeScript({ target: { tabId }, func, args });
+    return injection?.result;
+  }
+
   // Opens `url` in an inactive tab in the group, reads it with `read` once it
   // has loaded, and always closes the tab: on success, failure or timeout.
   async function inTab<T>(url: string, read: (tabId: number) => Promise<T>): Promise<T> {
@@ -173,19 +190,15 @@ export function createTabFallback(
   return {
     render: (url) =>
       inTab(url, async (tabId) => {
-        const [injection] = await browser.scripting.executeScript({
-          target: { tabId },
-          func: readLiveDom,
-          args: [MIN_PAGE_CHARS, MAX_LIVE_CHARS, RENDER_WAIT_MS],
-        });
-        return injection?.result as Page | undefined;
+        const result = await inject(tabId, readLiveDom, [MIN_PAGE_CHARS, MAX_LIVE_CHARS, RENDER_WAIT_MS]);
+        return isPage(result) ? result : undefined;
       }),
 
     renderHtml: (url) =>
       inTab(url, async (tabId) => {
-        const [injection] = await browser.scripting.executeScript({ target: { tabId }, func: readLiveHtml });
-        if (typeof injection?.result !== 'string') throw new WebFailure('page_blocked');
-        return injection.result;
+        const result = await inject(tabId, readLiveHtml, []);
+        if (typeof result !== 'string') throw new WebFailure('page_blocked');
+        return result;
       }),
 
     // Whatever the Run's final status, nothing of the group stays behind.

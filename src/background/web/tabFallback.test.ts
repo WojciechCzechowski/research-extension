@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TIMEOUTS } from '../../shared/limits';
 import type { Run } from '../../shared/run';
-import { fakeTabBrowser as fakeBrowser, page, timeoutClock as manualClock } from '../../test/fakeTabBrowser';
+import { fakeTabBrowser as fakeBrowser, renderedPage as page, timeoutClock as manualClock } from '../../test/fakeTabBrowser';
 import { WebFailure, type Store } from '../interfaces';
 import { withTabCleanup } from './tabCleanup';
 import { createTabFallback, GROUP_TITLE } from './tabFallback';
@@ -109,6 +109,13 @@ describe('Tab fallback', () => {
 
   it('uses the 15s tab timeout', () => {
     expect(TIMEOUTS.tabMs).toBe(15_000);
+  });
+
+  it('finds no text when the script gives back something that is not a page', async () => {
+    const fake = fakeBrowser({ script: () => 'not a page' });
+    const fallback = createTabFallback(fake.browser, manualClock().clock, noExclusions);
+    expect(await fallback.render('https://example.org/')).toBeUndefined();
+    expect(fake.tabs.size).toBe(0);
   });
 
   it('fails with page_blocked when the browser refuses to run the script', async () => {

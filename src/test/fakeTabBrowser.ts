@@ -5,7 +5,7 @@ import type { TabFallbackBrowser } from '../background/web/tabFallback';
 // Fakes for the browser the tab fallback drives (SPEC.md, "Seam 1").
 
 const LONG = 'Rendered by JavaScript. '.repeat(40);
-export const page: Page = { title: 'Rendered', text: LONG };
+export const renderedPage: Page = { title: 'Rendered', text: LONG };
 
 // A browser with tabs, one tab group and an injected script, all faked.
 export function fakeTabBrowser(options: { finalUrl?: (url: string) => string; script?: () => unknown } = {}) {
@@ -71,7 +71,7 @@ export function fakeTabBrowser(options: { finalUrl?: (url: string) => string; sc
     },
     scripting: {
       async executeScript() {
-        return [{ result: options.script ? await options.script() : page }];
+        return [{ result: options.script ? await options.script() : renderedPage }];
       },
     },
     storage: {
