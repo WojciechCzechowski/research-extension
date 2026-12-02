@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { extractPage } from '../../offscreen/extractPage';
 import { parseSearchResults } from '../../offscreen/parseSearch';
 import { WebFailure } from '../interfaces';
-import { createRealWeb, type HtmlParser } from './realWeb';
+import { createRealWeb, type HtmlParser, type TabRenderer } from './realWeb';
 import article from '../../offscreen/samples/article.html?raw';
 import challenge from '../../offscreen/samples/ddg-challenge.html?raw';
 import noResults from '../../offscreen/samples/ddg-no-results.html?raw';
@@ -24,13 +24,16 @@ const parser: HtmlParser = {
   extractPage: async (html, url) => extractPage(html, url),
 };
 
-function web(respond: (url: string, init?: RequestInit) => Response | Promise<Response>) {
+function web(
+  respond: (url: string, init?: RequestInit) => Response | Promise<Response>,
+  tabs?: TabRenderer,
+) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const fetchImpl = (async (input: string, init?: RequestInit) => {
     calls.push({ url: input, init });
     return respond(input, init);
   }) as unknown as typeof fetch;
-  return { web: createRealWeb(parser, fetchImpl), calls };
+  return { web: createRealWeb(parser, fetchImpl, tabs), calls };
 }
 
 const html = (body: string, init: ResponseInit = {}) =>
@@ -141,6 +144,64 @@ describe('real readPage', () => {
     ['extraction_empty', 'an empty shell', () => html(sample('spa-shell.html'))],
   ])('fails with %s on %s', async (code, _name, respond) => {
     const { web: w } = web(respond);
+    expect(await failureOf(w.readPage(url))).toBe(code);
+  });
+});
+
+describe('real readPage with the tab fallback', () => {
+  const url = 'https://example.org/app';
+  const rendered = { title: 'App', text: 'Rendered text. '.repeat(60) };
+  const renderer = (result: () => Promise<typeof rendered | undefined>) => {
+    const asked: string[] = [];
+    return { asked, tabs: { render: async (u: string) => (asked.push(u), result()) } satisfies TabRenderer };
+  };
+
+  const shortPage = html(
+    '<html><head><title>Short</title></head><body><article><p>Loading your content, one moment please while the application starts up.</p></article></body></html>',
+  );
+
+  it('renders an empty shell in a tab', async () => {
+    const { asked, tabs } = renderer(async () => rendered);
+    const { web: w } = web(() => html(sample('spa-shell.html')), tabs);
+    expect(await w.readPage(url)).toEqual(rendered);
+    expect(asked).toEqual([url]);
+  });
+
+  it('does not use a tab for a page with enough text', async () => {
+    const { asked, tabs } = renderer(async () => rendered);
+    const { web: w } = web(() => html(sample('article.html').replace('</p>', 'x'.repeat(600) + '</p>')), tabs);
+    await w.readPage(url);
+    expect(asked).toEqual([]);
+  });
+
+  it('does not use a tab for a failed fetch or a PDF', async () => {
+    const { asked, tabs } = renderer(async () => rendered);
+    const { web: w } = web(() => html('no', { status: 403 }), tabs);
+    await failureOf(w.readPage(url));
+    expect(asked).toEqual([]);
+  });
+
+  it('keeps the short fetched page when the tab finds nothing or fails', async () => {
+    for (const result of [async () => undefined, async () => Promise.reject(new WebFailure('page_blocked'))]) {
+      const { tabs } = renderer(result);
+      const { web: w } = web(() => shortPage.clone(), tabs);
+      expect((await w.readPage(url)).title).toBe('Short');
+    }
+  });
+
+  it('prefers the tab text when it is longer than the short fetched text', async () => {
+    const { tabs } = renderer(async () => rendered);
+    const { web: w } = web(() => shortPage.clone(), tabs);
+    expect(await w.readPage(url)).toEqual(rendered);
+  });
+
+  it.each([
+    ['page_timeout', new WebFailure('page_timeout')],
+    ['extraction_empty', new WebFailure('page_blocked')],
+    ['extraction_empty', new Error('boom')],
+  ])('fails with %s when nothing was read and the tab failed', async (code, error) => {
+    const { tabs } = renderer(() => Promise.reject(error));
+    const { web: w } = web(() => html(sample('spa-shell.html')), tabs);
     expect(await failureOf(w.readPage(url))).toBe(code);
   });
 });

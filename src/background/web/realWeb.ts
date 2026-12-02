@@ -1,4 +1,4 @@
-import { TIMEOUTS } from '../../shared/limits';
+import { MIN_PAGE_CHARS, TIMEOUTS } from '../../shared/limits';
 import type { Page, SearchResult } from '../../shared/run';
 import { WebFailure, type Web } from '../interfaces';
 
@@ -8,6 +8,13 @@ export interface HtmlParser {
   parseSearch(html: string): Promise<{ results: SearchResult[]; challenged: boolean }>;
   // Undefined when the page has no readable text.
   extractPage(html: string, url: string): Promise<Page | undefined>;
+}
+
+// Renders a page in a real tab and reads its live DOM (ticket 16). Rejects with
+// a `WebFailure`; undefined when the rendered page has no text either. It
+// refuses Excluded domains itself.
+export interface TabRenderer {
+  render(url: string): Promise<Page | undefined>;
 }
 
 export const SEARCH_URL = 'https://html.duckduckgo.com/html/';
@@ -23,6 +30,7 @@ const isAbort = (error: unknown) =>
 export function createRealWeb(
   parser: HtmlParser,
   fetchImpl: typeof fetch = (input, init) => fetch(input, init),
+  tabs?: TabRenderer,
 ): Web {
   return {
     async search(query) {
@@ -62,8 +70,22 @@ export function createRealWeb(
       // A parser that fails (no offscreen document, a page Readability chokes on)
       // fails this Step only, never the Run.
       const page = await parser.extractPage(html, url).catch(() => undefined);
-      if (!page) throw new WebFailure('extraction_empty');
-      return page;
+      if (page && page.text.length >= MIN_PAGE_CHARS) return page;
+      // Too little text: probably a client-rendered shell, so try a real tab (ADR 0002).
+      // The short page is still the best answer if the tab does no better.
+      let rendered: Page | undefined;
+      let tabFailure: unknown;
+      if (tabs) {
+        try {
+          rendered = await tabs.render(url);
+        } catch (error) {
+          tabFailure = error;
+        }
+      }
+      const best = rendered && rendered.text.length > (page?.text.length ?? 0) ? rendered : page;
+      if (best) return best;
+      if (tabFailure instanceof WebFailure && tabFailure.code === 'page_timeout') throw tabFailure;
+      throw new WebFailure('extraction_empty');
     },
   };
 }

@@ -16,9 +16,17 @@ export const FALLBACK_REPORT_LANGUAGE = 'en';
 export const TIMEOUTS = {
   decisionMs: 60_000, // the Agent choosing an Action: the Run fails with `agent_timeout`
   searchMs: 10_000, // a search: the Step fails with `search_unavailable`
-  pageMs: 10_000, // reading a page: the Step fails with `page_timeout`
+  pageMs: 10_000, // fetching a page: the request is cancelled and the Step fails with `page_timeout`
+  tabMs: 15_000, // rendering a page in a tab (ticket 16): the Step fails with `page_timeout`
   reportSilenceMs: 30_000, // the Report stream sending no text: the Run fails with `agent_timeout`
 } as const;
+
+// The whole of reading a page: the fetch, then a tab if the fetch found too little.
+export const PAGE_STEP_MS = TIMEOUTS.pageMs + TIMEOUTS.tabMs;
+
+// Fetched text shorter than this looks like an empty client-rendered shell, so
+// the page is rendered in a tab instead (ADR 0002).
+export const MIN_PAGE_CHARS = 500;
 
 // Rate limits are retried this many times, waiting longer each time and at
 // least as long as the service asked, before the Run fails (ADR 0012).

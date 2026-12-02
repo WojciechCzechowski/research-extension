@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../shared/contract';
-import { TIMEOUTS } from '../shared/limits';
+import { PAGE_STEP_MS, TIMEOUTS } from '../shared/limits';
 import { RUN_SCHEMA_VERSION, type Run } from '../shared/run';
 import {
   fakeWeb,
@@ -291,7 +291,7 @@ describe('Run engine: timeouts', () => {
     expect(run?.steps[0]).toMatchObject({ status: 'failed', failure: { code: 'search_unavailable' } });
   });
 
-  it('records a page that takes about 10s to read as page_timeout', async () => {
+  it('records a page that takes about 25s to read as page_timeout', async () => {
     const { clock, advance } = manualClock();
     const { agent } = scriptedAgent([search, openPage(RESULT.url), finish], REPORT);
     const { engine, store } = engineWith(agent, {
@@ -301,7 +301,7 @@ describe('Run engine: timeouts', () => {
 
     const finished = engine.startRun(QUESTION);
     await settle();
-    advance(TIMEOUTS.pageMs);
+    advance(PAGE_STEP_MS);
 
     const run = await store.getRun(await finished);
     expect(run?.steps[1]).toMatchObject({ status: 'failed', failure: { code: 'page_timeout' } });
