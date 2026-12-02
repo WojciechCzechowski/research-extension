@@ -97,6 +97,8 @@ function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
   // new line.
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    // Enter that confirms an input method's composition is not a shortcut.
+    if (event.nativeEvent.isComposing) return;
     event.preventDefault();
     start(event);
   };
@@ -118,7 +120,6 @@ function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
         type="submit"
         disabled={!trimmed || runIsActive}
         aria-describedby={runIsActive ? reasonId : undefined}
-        aria-keyshortcuts="Control+Enter Meta+Enter"
       >
         Start
       </button>

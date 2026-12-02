@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { RUN_INDEX_KEY, isRunIndex, type Run } from "../shared/run";
 import { isLimits, LIMITS_KEY, limitsOf } from "../shared/settings";
 import { sourcesOf } from "../shared/sources";
-import { useStoredValue } from "../shared/useStoredValue";
+import { useStoredValue, useStoredValueOnOpen } from "../shared/useStoredValue";
 
 // The shortest gap between two announcements (ADR 0011).
 export const ANNOUNCE_INTERVAL_MS = 3_000;
@@ -48,25 +48,14 @@ export function StatusAnnouncer({ run }: { run: Run | undefined }) {
   const maxPages = limitsOf(useStoredValue(LIMITS_KEY, isLimits)).maxPages;
   const phase = run && phaseOf(run, maxPages);
   const [announced, setAnnounced] = useState("");
+  const announcedRef = useRef("");
   const lastAt = useRef(-Infinity);
   // The Run that was latest when the panel opened; `null` when there was none.
-  const [openedWith, setOpenedWith] = useState<string | null>();
+  const indexOnOpen = useStoredValueOnOpen(RUN_INDEX_KEY, isRunIndex);
+  const openedWith =
+    indexOnOpen === undefined ? undefined : (indexOnOpen?.at(-1) ?? null);
   // What the user already knows: the Run and its phase last seen.
   const known = useRef<{ runId: string; phase: string | undefined }>(undefined);
-
-  useEffect(() => {
-    let current = true;
-    chrome.storage.local
-      .get(RUN_INDEX_KEY)
-      .then((items) => {
-        const index = items[RUN_INDEX_KEY];
-        if (current) setOpenedWith(isRunIndex(index) ? (index.at(-1) ?? null) : null);
-      })
-      .catch(() => current && setOpenedWith(null));
-    return () => {
-      current = false;
-    };
-  }, []);
 
   const runId = run?.id;
   // The phase waiting to be announced, if any.
@@ -80,15 +69,17 @@ export function StatusAnnouncer({ run }: { run: Run | undefined }) {
       previous?.runId === runId
         ? previous.phase !== phase
         : runId !== openedWith;
+    if (!isNews) return;
     // A held-back phase that is no longer true is dropped, even when the new
-    // one (a failure) has nothing to say.
-    if (isNews) setPending(phase);
+    // one (a failure) has nothing to say, or is what was last announced.
+    setPending(phase === announcedRef.current ? undefined : phase);
   }, [runId, phase, openedWith]);
 
   useEffect(() => {
     if (pending === undefined) return;
     const announce = () => {
       lastAt.current = Date.now();
+      announcedRef.current = pending;
       setAnnounced(pending);
       setPending(undefined);
     };

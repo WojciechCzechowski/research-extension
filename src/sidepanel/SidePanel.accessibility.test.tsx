@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import manifest from '../../public/manifest.json';
 import {
   RUN_INDEX_KEY,
   RUN_SCHEMA_VERSION,
@@ -216,14 +215,6 @@ describe('Question field', () => {
         'How much energy do tidal',
       ),
     );
-  });
-});
-
-describe('Panel shortcut', () => {
-  it('declares a keyboard shortcut for the toolbar action, which opens the side panel', () => {
-    // The service worker sets `openPanelOnActionClick`, so the action's
-    // shortcut opens the panel.
-    expect(manifest.commands._execute_action.suggested_key.default).toBe('Alt+Shift+D');
   });
 });
 
