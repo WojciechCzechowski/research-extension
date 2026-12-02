@@ -49,7 +49,7 @@ const tabFallback = createTabFallback(
     tabGroups: chrome.tabGroups,
     scripting: chrome.scripting,
     storage: chrome.storage.session,
-  } as unknown as Parameters<typeof createTabFallback>[0],
+  },
   systemClock,
   async () => excludedDomainsOf((await chrome.storage.local.get(EXCLUDED_DOMAINS_KEY))[EXCLUDED_DOMAINS_KEY]),
 );

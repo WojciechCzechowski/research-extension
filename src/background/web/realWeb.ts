@@ -52,6 +52,8 @@ export function createRealWeb(
 
     async readPage(url) {
       let html: string;
+      // Where the fetch ended up after redirects; a tab opens there, not at a link that may bounce.
+      let finalUrl = url;
       try {
         const response = await fetchImpl(url, {
           credentials: 'omit',
@@ -62,6 +64,7 @@ export function createRealWeb(
         if (!/\b(text\/html|application\/xhtml\+xml)\b/i.test(type))
           throw new WebFailure('extraction_empty');
         html = await response.text();
+        if (response.url) finalUrl = response.url;
       } catch (error) {
         if (error instanceof WebFailure) throw error;
         // A refused connection, a CORS or TLS error: the site did not let us in.
@@ -77,7 +80,7 @@ export function createRealWeb(
       let tabFailure: unknown;
       if (tabs) {
         try {
-          rendered = await tabs.render(url);
+          rendered = await tabs.render(finalUrl);
         } catch (error) {
           tabFailure = error;
         }

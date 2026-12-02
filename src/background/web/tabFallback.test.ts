@@ -13,7 +13,7 @@ function fakeBrowser(options: { finalUrl?: (url: string) => string; script?: () 
   let nextId = 1;
   const tabs = new Map<number, { id: number; url: string; status: string; groupId?: number }>();
   const groups = new Map<number, { title?: string; collapsed?: boolean }>();
-  const listeners = new Set<(tabId: number, change: { status?: string }) => void>();
+  const listeners = new Set<(tabId: number, change: { status?: string; url?: string }) => void>();
   const session = new Map<string, unknown>();
   const log: string[] = [];
   const created: Array<{ url: string; active: boolean }> = [];
@@ -66,6 +66,9 @@ function fakeBrowser(options: { finalUrl?: (url: string) => string; script?: () 
       async update(groupId, properties) {
         Object.assign(groups.get(groupId)!, properties);
       },
+      async query({ title }) {
+        return [...groups].filter(([, g]) => g.title === title).map(([id]) => ({ id }));
+      },
     },
     scripting: {
       async executeScript() {
@@ -84,7 +87,7 @@ function fakeBrowser(options: { finalUrl?: (url: string) => string; script?: () 
       },
     },
   };
-  return { browser, tabs, groups, created, log };
+  return { browser, tabs, groups, created, log, listeners };
 }
 
 function manualClock() {
@@ -156,6 +159,45 @@ describe('Tab fallback', () => {
     expect(fake.tabs.size).toBe(1);
     expire();
     expect(await result).toMatchObject({ code: 'page_timeout' });
+    expect(fake.tabs.size).toBe(0);
+  });
+
+  it('closes a tab as soon as it navigates to an Excluded domain, before it finishes loading', async () => {
+    const fake = fakeBrowser();
+    const create = fake.browser.tabs.create;
+    fake.browser.tabs.create = async (properties) => {
+      const tab = await create(properties);
+      // A redirect, announced before the load completes.
+      fake.listeners.forEach((l) => l(tab.id!, { url: 'https://mail.google.com/inbox' }));
+      return tab;
+    };
+    let ran = false;
+    fake.browser.scripting.executeScript = async () => ((ran = true), [{ result: page }]);
+    const fallback = createTabFallback(fake.browser, manualClock().clock, async () => ['mail.google.com']);
+    await expect(fallback.render('https://short.link/x')).rejects.toMatchObject({ code: 'page_blocked' });
+    expect(ran).toBe(false);
+    expect(fake.tabs.size).toBe(0);
+  });
+
+  it('stops listening to tab updates once a render ends, even after a timeout', async () => {
+    const fake = fakeBrowser({ script: () => new Promise(() => undefined) });
+    const { clock, expire } = manualClock();
+    const fallback = createTabFallback(fake.browser, clock, noExclusions);
+    const result = fallback.render('https://example.org/slow').catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fake.listeners.size).toBe(1);
+    expire();
+    await result;
+    expect(fake.listeners.size).toBe(0);
+  });
+
+  it('finds the group by its title when the stored id was lost in a restart', async () => {
+    const fake = fakeBrowser({ script: () => new Promise(() => undefined) });
+    const fallback = createTabFallback(fake.browser, manualClock().clock, noExclusions);
+    void fallback.render('https://example.org/stuck').catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await fake.browser.storage.remove('researchTabGroup');
+    await fallback.removeGroup();
     expect(fake.tabs.size).toBe(0);
   });
 

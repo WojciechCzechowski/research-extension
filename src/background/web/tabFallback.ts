@@ -9,6 +9,7 @@ export const GROUP_STORAGE_KEY = 'researchTabGroup';
 const MAX_LIVE_CHARS = 100_000;
 const RENDER_WAIT_MS = 4_000;
 
+type TabChange = { status?: string; url?: string };
 type Tab = { id?: number; url?: string; pendingUrl?: string; status?: string };
 
 // The parts of the browser the fallback uses, so tests can fake them (Seam 1).
@@ -16,16 +17,17 @@ export interface TabFallbackBrowser {
   tabs: {
     create(properties: { url: string; active: boolean }): Promise<Tab>;
     get(tabId: number): Promise<Tab>;
-    group(options: { tabIds: number[]; groupId?: number }): Promise<number>;
+    group(options: { tabIds: [number, ...number[]]; groupId?: number }): Promise<number>;
     query(info: { groupId: number }): Promise<Tab[]>;
     remove(tabIds: number | number[]): Promise<void>;
     onUpdated: {
-      addListener(listener: (tabId: number, change: { status?: string }) => void): void;
-      removeListener(listener: (tabId: number, change: { status?: string }) => void): void;
+      addListener(listener: (tabId: number, change: TabChange) => void): void;
+      removeListener(listener: (tabId: number, change: TabChange) => void): void;
     };
   };
   tabGroups: {
     update(groupId: number, properties: { title: string; collapsed: boolean }): Promise<unknown>;
+    query(info: { title: string }): Promise<Array<{ id: number }>>;
   };
   scripting: {
     executeScript(injection: {
@@ -89,12 +91,22 @@ export function createTabFallback(
     await browser.storage.set({ [GROUP_STORAGE_KEY]: groupId });
   }
 
+  // Settles when the tab finished loading. Fails as soon as it navigates to an
+  // Excluded domain, so a redirect there is closed before it can finish loading.
   function loaded(tabId: number): { done: Promise<Tab>; stop(): void } {
-    let listener: ((id: number, change: { status?: string }) => void) | undefined;
+    let listener: ((id: number, change: TabChange) => void) | undefined;
     const done = new Promise<Tab>((resolve, reject) => {
-      const check = () => browser.tabs.get(tabId).then((tab) => tab.status === 'complete' && resolve(tab), reject);
+      const check = () =>
+        browser.tabs.get(tabId).then((tab) => tab.status === 'complete' && resolve(tab), reject);
       listener = (id, change) => {
-        if (id === tabId && change.status === 'complete') void check();
+        if (id !== tabId) return;
+        if (change.url !== undefined) {
+          const url = change.url;
+          void excludedDomains().then((domains) => {
+            if (isExcludedUrl(url, domains)) reject(new WebFailure('page_blocked'));
+          }, reject);
+        }
+        if (change.status === 'complete') void check();
       };
       browser.tabs.onUpdated.addListener(listener);
       void check();
@@ -102,8 +114,7 @@ export function createTabFallback(
     return { done, stop: () => listener && browser.tabs.onUpdated.removeListener(listener) };
   }
 
-  async function renderIn(tabId: number): Promise<Page | undefined> {
-    const load = loaded(tabId);
+  async function renderIn(tabId: number, load: { done: Promise<Tab> }): Promise<Page | undefined> {
     try {
       const tab = await load.done;
       // A redirect may have led to an Excluded domain, where the user is logged in.
@@ -118,8 +129,6 @@ export function createTabFallback(
       if (error instanceof WebFailure) throw error;
       // The browser would not run a script there (an error page, a PDF viewer).
       throw new WebFailure('page_blocked');
-    } finally {
-      load.stop();
     }
   }
 
@@ -132,8 +141,11 @@ export function createTabFallback(
       const tabId = tab.id;
       if (tabId === undefined) throw new WebFailure('page_blocked');
       const timer = clock.startTimer(TIMEOUTS.tabMs);
+      // Listening ends with this call, even when the timeout wins or the tab is closed.
+      const load = loaded(tabId);
+      load.done.catch(() => undefined);
       try {
-        const work = openInGroup(tabId).then(() => renderIn(tabId));
+        const work = openInGroup(tabId).then(() => renderIn(tabId, load));
         const page = await Promise.race([work, timer.expired.then(() => 'timeout' as const)]);
         if (page === 'timeout') {
           void work.catch(() => undefined);
@@ -142,6 +154,7 @@ export function createTabFallback(
         return page;
       } finally {
         timer.cancel();
+        load.stop();
         await browser.tabs.remove(tabId).catch(() => undefined);
       }
     },
@@ -149,11 +162,16 @@ export function createTabFallback(
     // Whatever the Run's final status, nothing of the group stays behind.
     async removeGroup() {
       const saved = (await browser.storage.get(GROUP_STORAGE_KEY))[GROUP_STORAGE_KEY];
-      if (typeof saved !== 'number') return;
       await browser.storage.remove(GROUP_STORAGE_KEY);
-      const tabs = await browser.tabs.query({ groupId: saved }).catch(() => [] as Tab[]);
-      const ids = tabs.flatMap((tab) => (tab.id === undefined ? [] : [tab.id]));
-      if (ids.length > 0) await browser.tabs.remove(ids).catch(() => undefined);
+      // The stored id is lost when the browser restarts, but the browser restores
+      // the group with its title, so groups are also found by that.
+      const byTitle = await browser.tabGroups.query({ title: GROUP_TITLE }).catch(() => []);
+      const groupIds = new Set([...(typeof saved === 'number' ? [saved] : []), ...byTitle.map((g) => g.id)]);
+      for (const groupId of groupIds) {
+        const tabs = await browser.tabs.query({ groupId }).catch(() => [] as Tab[]);
+        const ids = tabs.flatMap((tab) => (tab.id === undefined ? [] : [tab.id]));
+        if (ids.length > 0) await browser.tabs.remove(ids).catch(() => undefined);
+      }
     },
   };
 }

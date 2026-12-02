@@ -22,7 +22,8 @@ export const TIMEOUTS = {
 } as const;
 
 // The whole of reading a page: the fetch, then a tab if the fetch found too little.
-export const PAGE_STEP_MS = TIMEOUTS.pageMs + TIMEOUTS.tabMs;
+// A margin covers the parsing and the tab opening, which have no timer of their own.
+export const PAGE_STEP_MS = TIMEOUTS.pageMs + TIMEOUTS.tabMs + 5_000;
 
 // Fetched text shorter than this looks like an empty client-rendered shell, so
 // the page is rendered in a tab instead (ADR 0002).
