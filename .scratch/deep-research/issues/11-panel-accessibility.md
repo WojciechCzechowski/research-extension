@@ -13,4 +13,4 @@
 - [x] Spinners and typing animations are off under `prefers-reduced-motion`
 - [x] AA contrast in light and dark mode; visible `:focus-visible` ring; reflow at 200% zoom in a ~360px panel; targets at least 24×24px
 - [x] Seam 2 tests check announcements via the status region; axe passes on the Step list, Report and settings
-- [ ] Manual checkpoint: keyboard-only pass and VoiceOver pass over one full mock Run (left for the user; also check contrast in dark mode, 200% zoom in a ~360px panel and the Alt+Shift+D shortcut in the browser, which jsdom can't measure)
+- [ ] Manual checkpoint: keyboard-only pass and VoiceOver pass over one full mock Run (left for the user; also check contrast in dark mode, 200% zoom in a ~360px panel and the Alt+Shift+R shortcut in the browser, which jsdom can't measure)
