@@ -147,6 +147,7 @@ describe('SidePanel', () => {
       'Searching: tidal power output',
       'Reading: Tidal power - Encyclopedia',
       'Finished researching',
+      'Report written',
     ]);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', false),
@@ -277,6 +278,49 @@ describe('SidePanel', () => {
       });
 
       expect(screen.getByText(message)).toBeTruthy();
+    });
+  });
+
+  describe("the Report's row in the timeline", () => {
+    const finishStep: Step = {
+      status: 'done',
+      action: { name: 'finish', language: 'en', notes: '' },
+      startedAt: 2,
+      finishedAt: 3,
+      result: { type: 'finish' },
+    };
+    const finished = { ...runningRun([searchStep, finishStep]), language: 'en' };
+
+    it.each<[string, Run, string]>([
+      ['writing', { ...finished, status: 'writing', writingStartedAt: 3 }, 'Writing the report…'],
+      ['cancelled', { ...finished, status: 'cancelled' }, 'Cancelled while writing the report'],
+      [
+        'failed',
+        {
+          ...finished,
+          status: 'failed',
+          stoppedIn: { phase: 'writing', language: 'en', writingStartedAt: 3 },
+          error: { code: 'agent_timeout', retryable: true },
+        },
+        'The report could not be written',
+      ],
+    ])('ends the timeline with the Report when the Run is %s, and counts only Steps', async (_status, run, label) => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, run);
+      render(<SidePanel />);
+
+      const steps = await screen.findByRole('log', { name: 'Steps' });
+      expect(stepLabels(steps)).toEqual(['Searching: tidal power output', 'Finished researching', label]);
+      expect(screen.getByText('2 Steps')).toBeTruthy();
+    });
+
+    it('has no Report row before research has finished', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, { ...runningRun([searchStep]), status: 'cancelled' });
+      render(<SidePanel />);
+
+      const steps = await screen.findByRole('log', { name: 'Steps' });
+      expect(stepLabels(steps)).toEqual(['Searching: tidal power output']);
     });
   });
 

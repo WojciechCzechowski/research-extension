@@ -500,9 +500,41 @@ function StepList({ run }: { run: Run }) {
               </div>
             </li>
           ))}
+          <ReportRow run={run} />
         </ol>
       </div>
     </details>
+  );
+}
+
+// Once research has finished, writing the Report is the Run's last piece of
+// work, so the timeline ends with it rather than with "Finished researching"
+// (ticket 27). It is not a Step: it comes from the Run's status.
+const reportRow: Record<
+  Run["status"],
+  { label: string; state: string; icon?: IconName }
+> = {
+  running: { label: "Writing the report…", state: "is-pending" },
+  writing: { label: "Writing the report…", state: "is-pending" },
+  paused: { label: "Writing the report…", state: "is-pending" },
+  done: { label: "Report written", state: "is-done-finish", icon: "check" },
+  cancelled: { label: "Cancelled while writing the report", state: "is-stopped", icon: "cross" },
+  failed: { label: "The report could not be written", state: "is-failed", icon: "cross" },
+  interrupted: { label: "Writing the report stopped", state: "is-interrupted" },
+};
+
+function ReportRow({ run }: { run: Run }) {
+  if (run.steps.at(-1)?.action.name !== "finish") return null;
+  const { label, state, icon } = reportRow[run.status];
+  return (
+    <li className={`step ${state}`}>
+      <span className="step-icon">
+        <Icon name={icon ?? "page"} size={13} />
+      </span>
+      <div className="step-body">
+        <p>{label}</p>
+      </div>
+    </li>
   );
 }
 
