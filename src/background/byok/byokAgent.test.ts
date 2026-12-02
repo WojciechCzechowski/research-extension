@@ -4,6 +4,7 @@ import { RUN_SCHEMA_VERSION, type Run, type Step } from '../../shared/run';
 import type { Model } from '../../shared/settings';
 import { AgentFailure, InvalidAgentReply, type ReportBrief } from '../interfaces';
 import { createByokAgent } from './byokAgent';
+import { TEST_AGENT } from '../../test/testAgent';
 
 // Seam 3: BYOKAgent fed recorded API responses and errors through the real
 // SDK, with only `fetch` replaced. The only test that knows about the provider.
@@ -106,6 +107,7 @@ const pageStep: Step = {
 function runWith(steps: Step[]): Run {
   return {
     schemaVersion: RUN_SCHEMA_VERSION,
+    agent: TEST_AGENT,
     id: 'run-1',
     question: 'How much power do tidal plants produce?',
     createdAt: 0,

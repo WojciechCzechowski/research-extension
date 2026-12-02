@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run } from '../shared/run';
 import { installFakeChrome } from '../test/fakeChrome';
 import { SidePanel } from './SidePanel';
+import { TEST_AGENT } from '../test/testAgent';
 
-const base = { schemaVersion: RUN_SCHEMA_VERSION, createdAt: Date.UTC(2026, 0, 5, 12), steps: [] };
+const base = { schemaVersion: RUN_SCHEMA_VERSION, agent: TEST_AGENT, createdAt: Date.UTC(2026, 0, 5, 12), steps: [] };
 const older: Run = {
   ...base,
   id: 'old',

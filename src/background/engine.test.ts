@@ -1,9 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Agent, Store } from './interfaces';
+import { describe, expect, it } from 'vitest';
+import type { Agent } from './interfaces';
 import { REPORT_EXCERPT_CHARS } from '../shared/limits';
-import { RUN_INDEX_KEY, type Run } from '../shared/run';
+import { RUN_INDEX_KEY } from '../shared/run';
 import { createMemoryStorageArea } from '../test/memoryStorageArea';
-import { fakeWeb, inMemoryStore, manualClock, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
+import {
+  fakeWeb,
+  inMemoryStore,
+  manualClock,
+  onlineNetwork,
+  recordingStore,
+  reportsSavedBeforeDone,
+  scriptedAgent,
+  testClock,
+} from '../test/fakes';
 import { createRunEngine } from './engine';
 
 const QUESTION = 'How much energy do tidal power plants produce?';
@@ -254,7 +263,7 @@ describe('Run engine', () => {
     expect(brief?.sources[1]?.excerpt.length).toBeLessThanOrEqual(REPORT_EXCERPT_CHARS);
   });
 
-  it('saves the Report while it streams, about every 150 ms, and the whole Report at the end', async () => {
+  it('keeps the streamed Report in memory and saves it once, complete, when the Run is done', async () => {
     const { clock, advance } = manualClock();
     const chunks = Array.from({ length: 10 }, (_, i) => `part ${i}. `);
     const { agent: scripted } = scriptedAgent([{ name: 'finish', language: 'en', notes: '' }], []);
@@ -262,64 +271,53 @@ describe('Run engine', () => {
       decide: (run) => scripted.decide(run),
       async *writeReport() {
         for (const chunk of chunks) {
-          advance(50);
+          advance(200);
           yield chunk;
         }
       },
     };
-    const saved: Array<{ at: number; run: Run }> = [];
-    const inner = inMemoryStore();
-    const store: Store = {
-      ...inner,
-      async saveRun(run) {
-        saved.push({ at: clock.now(), run: structuredClone(run) });
-        await inner.saveRun(run);
-      },
-    };
+    const { store, saved } = recordingStore();
     const engine = createRunEngine({ agent, web: fakeWeb({}, {}), store, clock, network: onlineNetwork });
 
     const run = await store.getRun(await engine.startRun(QUESTION));
 
-    const drafts = saved.filter(({ run }) => run.status === 'writing' && run.report !== '');
-    expect(drafts.length).toBeGreaterThan(1);
-    expect(drafts.length).toBeLessThan(chunks.length);
-    for (const [i, draft] of drafts.entries()) {
-      const previous = drafts[i - 1];
-      if (previous) expect(draft.at - previous.at).toBeGreaterThanOrEqual(150);
-      expect(chunks.join('').startsWith(draft.run.status === 'writing' ? draft.run.report : '')).toBe(true);
-    }
+    expect(reportsSavedBeforeDone(saved)).toEqual([]);
+    expect(saved.filter((run) => run.status === 'writing')).toHaveLength(1);
+    expect(saved.at(-1)).toMatchObject({ status: 'done', report: chunks.join('') });
     expect(run).toMatchObject({ status: 'done', report: chunks.join('') });
   });
 
-  it('saves text that arrives just after a save even if the stream then stalls', async () => {
-    const { clock, advance } = manualClock();
-    let stalled!: () => void;
-    const stall = new Promise<void>((resolve) => (stalled = resolve));
-    const { agent: scripted } = scriptedAgent([{ name: 'finish', language: 'en', notes: '' }], []);
+  it('records the chosen Agent at Start and when writing started', async () => {
+    const clock = testClock(1_000);
+    const { agent: scripted } = scriptedAgent(
+      [
+        { name: 'search', query: 'q', notes: '' },
+        { name: 'finish', language: 'en', notes: '' },
+      ],
+      ['Report.'],
+    );
     const agent: Agent = {
-      decide: (run) => scripted.decide(run),
-      async *writeReport() {
-        yield 'First. ';
-        advance(10);
-        yield 'Second. ';
-        // The stream stalls here until the test has looked at what was saved.
-        await stall;
-        yield 'Third.';
+      // Each decision takes 5s, so writing starts well after the Run.
+      async decide(run) {
+        await clock.sleep(5_000);
+        return scripted.decide(run);
       },
+      writeReport: scripted.writeReport,
     };
-    const store = inMemoryStore();
-    const engine = createRunEngine({ agent, web: fakeWeb({}, {}), store, clock, network: onlineNetwork });
-
-    const finished = engine.startRun(QUESTION);
-    await vi.waitFor(async () => {
-      expect(await store.getActiveRun()).toMatchObject({ status: 'writing', report: 'First. ' });
+    const { store, saved } = recordingStore();
+    const engine = createRunEngine({
+      agent,
+      web: fakeWeb({}, {}),
+      store,
+      clock,
+      network: onlineNetwork,
+      chosenAgent: async () => ({ mode: 'byok', model: 'claude-sonnet-5-5' }),
     });
-    advance(150);
-    await vi.waitFor(async () => {
-      expect(await store.getActiveRun()).toMatchObject({ status: 'writing', report: 'First. Second. ' });
-    });
-    stalled();
 
-    expect(await store.getRun(await finished)).toMatchObject({ status: 'done', report: 'First. Second. Third.' });
+    await engine.startRun(QUESTION);
+
+    expect(saved[0]).toMatchObject({ status: 'running', agent: { mode: 'byok', model: 'claude-sonnet-5-5' } });
+    expect(saved.find((run) => run.status === 'writing')).toMatchObject({ writingStartedAt: 11_000 });
+    expect(saved.at(-1)).toMatchObject({ status: 'done', agent: { mode: 'byok', model: 'claude-sonnet-5-5' } });
   });
 });

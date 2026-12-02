@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_SCHEMA_VERSION, runKey, type Run, type Step } from '../shared/run';
 import { installFakeChrome } from '../test/fakeChrome';
 import { ReportPage } from './ReportPage';
+import { TEST_AGENT } from '../test/testAgent';
 
 // Seam 2: the full-report page renders a saved Run's Report, saves it as PDF
 // through the print dialog and downloads it as Markdown.
@@ -24,16 +25,18 @@ const REPORT = ['# Wyniki', 'La Rance produkuje 500 GWh rocznie [1].', '### Szcz
 );
 
 function run(status: 'done' | 'writing' = 'done'): Run {
-  return {
+  const base = {
     schemaVersion: RUN_SCHEMA_VERSION,
+    agent: TEST_AGENT,
     id: 'r1',
     question: QUESTION,
     createdAt: 0,
-    status,
     language: 'pl',
-    report: REPORT,
     steps,
   };
+  return status === 'done'
+    ? { ...base, status, report: REPORT }
+    : { ...base, status, writingStartedAt: 0 };
 }
 
 async function showPage(saved: Run | undefined, runId = 'r1') {
@@ -76,14 +79,17 @@ describe('ReportPage', () => {
     expect(screen.queryByRole('button', { name: 'Save as PDF' })).toBeNull();
   });
 
-  it('follows a Report that is still streaming and offers saving once it is done', async () => {
+  it('says the Report is being written, then shows it and offers saving once it is done', async () => {
     const { storage } = await showPage(run('writing'));
-    await screen.findByRole('region', { name: 'Report' });
+    expect((await screen.findByText('Writing report…')).getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('region', { name: 'Report' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save as PDF' })).toBeNull();
 
     await act(async () => {
       await storage.set({ [runKey('r1')]: run('done') });
     });
+    expect(screen.queryByText('Writing report…')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Report' }).textContent).toContain('La Rance');
     expect(screen.getByRole('button', { name: 'Save as PDF' })).toBeTruthy();
   });
 

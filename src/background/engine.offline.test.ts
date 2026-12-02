@@ -68,6 +68,8 @@ describe('Offline and back online', () => {
       status: 'paused',
       stoppedIn: { phase: 'writing', language: 'en' },
     });
+    // The text that had arrived is dropped, not saved.
+    expect(await store.getRun(id)).not.toHaveProperty('report');
 
     // The alarm fires while still offline: nothing changes.
     await engine.continueActiveRun();

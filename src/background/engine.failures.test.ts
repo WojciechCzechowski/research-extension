@@ -7,11 +7,14 @@ import {
   inMemoryStore,
   manualClock,
   onlineNetwork,
+  recordingStore,
+  reportsSavedBeforeDone,
   scriptedAgent,
   testClock,
 } from '../test/fakes';
 import { createRunEngine } from './engine';
 import { AgentFailure, type Agent, type Clock, type Store, type Web } from './interfaces';
+import { TEST_AGENT } from '../test/testAgent';
 
 // Timeouts, retries and the circuit breaker (ADR 0012).
 
@@ -34,20 +37,6 @@ const web = fakeWeb(
     [THIRD.url]: { failure: 'extraction_empty' },
   },
 );
-
-// Records every Run the engine saves, so a test can see the waits it showed.
-function recordingStore(): Store & { saved: Run[] } {
-  const store = inMemoryStore();
-  const saved: Run[] = [];
-  return {
-    ...store,
-    saved,
-    async saveRun(run) {
-      saved.push(structuredClone(run));
-      await store.saveRun(run);
-    },
-  };
-}
 
 function engineWith(agent: Agent, options: { clock?: Clock; web?: Web; store?: Store } = {}) {
   const store = options.store ?? inMemoryStore();
@@ -89,14 +78,14 @@ const retriesShown = (saved: Run[]) =>
 
 describe('Run engine: rate limits', () => {
   it('retries a rate limit, showing each wait, and the Run carries on', async () => {
-    const store = recordingStore();
+    const { store, saved } = recordingStore();
     const agent = agentFailingFirst([rateLimited(), rateLimited()], [search, finish]);
     const { engine } = engineWith(agent, { store });
 
     const run = await store.getRun(await engine.startRun(QUESTION));
 
     expect(run?.status).toBe('done');
-    expect(retriesShown(store.saved).map(({ attempt, delayMs }) => ({ attempt, delayMs }))).toEqual([
+    expect(retriesShown(saved).map(({ attempt, delayMs }) => ({ attempt, delayMs }))).toEqual([
       { attempt: 1, delayMs: 2_000 },
       { attempt: 2, delayMs: 4_000 },
     ]);
@@ -105,18 +94,18 @@ describe('Run engine: rate limits', () => {
   });
 
   it('waits at least as long as the service asked for', async () => {
-    const store = recordingStore();
+    const { store, saved } = recordingStore();
     const agent = agentFailingFirst([rateLimited(30_000)], [search, finish]);
     const { engine } = engineWith(agent, { store, clock: testClock(0) });
 
     const run = await store.getRun(await engine.startRun(QUESTION));
 
-    expect(retriesShown(store.saved)[0]?.delayMs).toBe(30_000);
+    expect(retriesShown(saved)[0]?.delayMs).toBe(30_000);
     expect(run?.steps[0]?.startedAt).toBeGreaterThanOrEqual(30_000);
   });
 
   it('fails the Run as rate_limited, retryable, after 3 retries', async () => {
-    const store = recordingStore();
+    const { store, saved } = recordingStore();
     const agent = agentFailingFirst(
       [rateLimited(), rateLimited(), rateLimited(), rateLimited()],
       [search, finish],
@@ -130,7 +119,7 @@ describe('Run engine: rate limits', () => {
       stoppedIn: { phase: 'running' },
       error: { code: 'rate_limited', retryable: true },
     });
-    expect(retriesShown(store.saved).map((retry) => retry.attempt)).toEqual([1, 2, 3]);
+    expect(retriesShown(saved).map((retry) => retry.attempt)).toEqual([1, 2, 3]);
   });
 
   it('retries a rate limit on the Report, writing it again from the start', async () => {
@@ -146,11 +135,16 @@ describe('Run engine: rate limits', () => {
         yield* scripted.writeReport(brief);
       },
     };
-    const { engine, store } = engineWith(agent);
+    const { store, saved } = recordingStore();
+    const { engine } = engineWith(agent, { store });
 
     const run = await store.getRun(await engine.startRun(QUESTION));
 
     expect(run).toMatchObject({ status: 'done', report: REPORT.join('') });
+    // Once text arrives the wait is over, and the panel is told so.
+    const writing = saved.filter((run) => run.status === 'writing');
+    expect(writing.map((run) => 'retry' in run && run.retry !== undefined)).toEqual([false, true, false]);
+    expect(reportsSavedBeforeDone(saved)).toEqual([]);
   });
 
   it('leaves a Run the user cancelled while it waited to retry cancelled', async () => {
@@ -170,6 +164,7 @@ describe('Run engine: rate limits', () => {
     const store = inMemoryStore();
     const waiting: Run = {
       schemaVersion: RUN_SCHEMA_VERSION,
+      agent: TEST_AGENT,
       id: 'r1',
       question: QUESTION,
       createdAt: 0,
@@ -254,7 +249,8 @@ describe('Run engine: timeouts', () => {
         yield* scripted.writeReport(brief);
       },
     };
-    const { engine, store } = engineWith(agent, { clock });
+    const { store, saved } = recordingStore();
+    const { engine } = engineWith(agent, { clock, store });
 
     const finished = engine.startRun(QUESTION);
     await settle();
@@ -266,12 +262,19 @@ describe('Run engine: timeouts', () => {
     const id = await finished;
     expect(await store.getRun(id)).toMatchObject({
       status: 'failed',
-      stoppedIn: { phase: 'writing', language: 'en' },
+      stoppedIn: { phase: 'writing', language: 'en', writingStartedAt: 0 },
       error: { code: 'agent_timeout', retryable: true },
     });
+    expect(await store.getRun(id)).not.toHaveProperty('report');
 
+    advance(5_000);
     await engine.resume(id);
+    // Writing starts again, so the slow-writing message counts from the resume.
+    expect(saved.findLast((run) => run.status === 'writing')).toMatchObject({
+      writingStartedAt: TIMEOUTS.reportSilenceMs + 5_000,
+    });
     expect(await store.getRun(id)).toMatchObject({ status: 'done', report: REPORT.join('') });
+    expect(reportsSavedBeforeDone(saved)).toEqual([]);
   });
 
   it('records a search that takes about 10s as search_unavailable, and the Run carries on', async () => {

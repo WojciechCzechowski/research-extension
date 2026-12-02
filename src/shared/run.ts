@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import { actionSchema } from './contract';
+import { mockScenarios, models } from './settings';
 
 // The saved shape of a Run (ADR 0007). The service worker writes it; the UI
 // only reads it. Every Run carries a schemaVersion and is validated on read.
 
-export const RUN_SCHEMA_VERSION = 1 as const;
+// Version 2 (ADR 0013) added `agent` and `writingStartedAt` and dropped the
+// Report written so far. Runs from earlier builds are not migrated: they fail
+// validation and are listed as damaged.
+export const RUN_SCHEMA_VERSION = 2 as const;
 
 export const searchResultSchema = z.object({
   title: z.string(),
@@ -60,11 +64,20 @@ const stepSchema = z.discriminatedUnion('status', [
 ]);
 export type Step = z.infer<typeof stepSchema>;
 
+// The Agent a Run was started with: the Mock scenario, or the model in own-key
+// mode. Set at Start, so the panel knows how long writing usually takes (ADR 0013).
+const runAgentSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('mock'), scenario: z.enum(mockScenarios) }),
+  z.object({ mode: z.literal('byok'), model: z.enum(models) }),
+]);
+export type RunAgent = z.infer<typeof runAgentSchema>;
+
 const runBase = {
   schemaVersion: z.literal(RUN_SCHEMA_VERSION),
   id: z.string(),
   question: z.string(),
   createdAt: z.number(),
+  agent: runAgentSchema,
   steps: z.array(stepSchema),
 };
 
@@ -74,12 +87,14 @@ const limitKindSchema = z.enum(limitKinds);
 export type LimitKind = z.infer<typeof limitKindSchema>;
 
 // Which phase a Run was in when it stopped, so that resuming returns to it
-// (ADR 0008). A Run stopped while writing keeps the Report's language.
+// (ADR 0008). A Run stopped while writing keeps the Report's language and
+// when writing started; writing starts again, from the beginning, on resume.
 const stoppedInSchema = z.discriminatedUnion('phase', [
   z.object({ phase: z.literal('running') }),
   z.object({
     phase: z.literal('writing'),
     language: z.string(),
+    writingStartedAt: z.number(),
     stoppedAtLimit: limitKindSchema.optional(),
   }),
 ]);
@@ -135,12 +150,12 @@ export type Retry = z.infer<typeof retrySchema>;
 // The lifecycle states (ADR 0008).
 export const runSchema = z.discriminatedUnion('status', [
   z.object({ ...runBase, status: z.literal('running'), retry: retrySchema.optional() }),
-  // `report` is the part of the Report written so far.
+  // No Report until `done`: it is saved once, complete (ADR 0013).
   z.object({
     ...runBase,
     status: z.literal('writing'),
     language: z.string(),
-    report: z.string(),
+    writingStartedAt: z.number(),
     stoppedAtLimit: limitKindSchema.optional(),
     retry: retrySchema.optional(),
   }),

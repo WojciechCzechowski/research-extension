@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run } from '../shared/run';
 import { createMemoryStorageArea } from '../test/memoryStorageArea';
 import { createStorageStore } from './store';
+import { TEST_AGENT } from '../test/testAgent';
 
 const run: Run = {
   schemaVersion: RUN_SCHEMA_VERSION,
+  agent: TEST_AGENT,
   id: 'r1',
   question: 'q',
   createdAt: 0,

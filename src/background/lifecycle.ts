@@ -1,8 +1,10 @@
 import type { LimitKind, Run, RunError, RunOf, StoppedIn } from '../shared/run';
 
 // The Run lifecycle as one pure function (ADR 0008). It only changes a Run's
-// status and the fields that belong to it; Steps and the Report written so far
-// are added by the engine. Writing always starts from an empty Report.
+// status and the fields that belong to it; Steps are added by the engine.
+// The Report is added once, complete, by `reportComplete` (ADR 0013). Each
+// time writing starts, `writingStartedAt` is set to the event's time: writing
+// a Report always starts from the beginning.
 //
 // | From                    | Event               | To                  |
 // |-------------------------|---------------------|---------------------|
@@ -21,14 +23,14 @@ import type { LimitKind, Run, RunError, RunOf, StoppedIn } from '../shared/run';
 // transition: the engine creates it as `running`.
 
 export type RunEvent =
-  | { type: 'finish'; language: string; stoppedAtLimit?: LimitKind }
+  | { type: 'finish'; language: string; at: number; stoppedAtLimit?: LimitKind }
   | { type: 'reportComplete'; report: string }
   | { type: 'cancel' }
   | { type: 'fail'; error: RunError }
   | { type: 'interrupt' }
   | { type: 'goOffline' }
-  | { type: 'backOnline' }
-  | { type: 'resume' };
+  | { type: 'backOnline'; at: number }
+  | { type: 'resume'; at: number };
 
 export type Transition = { accepted: true; run: Run } | { accepted: false; reason: string };
 
@@ -49,7 +51,7 @@ export function transition(run: Run, event: RunEvent): Transition {
                 ...commonFields(run),
                 status: 'writing',
                 language: event.language,
-                report: '',
+                writingStartedAt: event.at,
                 ...limitField(event.stoppedAtLimit),
               })
             : reject();
@@ -90,16 +92,18 @@ export function transition(run: Run, event: RunEvent): Transition {
     case 'paused':
       switch (event.type) {
         case 'backOnline':
-          return accept(backInPhase(run));
+          return accept(backInPhase(run, event.at));
         case 'cancel':
           return accept({ ...commonFields(run), status: 'cancelled' });
         default:
           return reject();
       }
     case 'interrupted':
-      return event.type === 'resume' ? accept(backInPhase(run)) : reject();
+      return event.type === 'resume' ? accept(backInPhase(run, event.at)) : reject();
     case 'failed':
-      return event.type === 'resume' && run.error.retryable ? accept(backInPhase(run)) : reject();
+      return event.type === 'resume' && run.error.retryable
+        ? accept(backInPhase(run, event.at))
+        : reject();
     case 'done':
     case 'cancelled':
       return reject();
@@ -110,8 +114,8 @@ export function transition(run: Run, event: RunEvent): Transition {
 
 // The fields every state has; the rest belong to the state being left or entered.
 function commonFields(run: Run) {
-  const { schemaVersion, id, question, createdAt, steps } = run;
-  return { schemaVersion, id, question, createdAt, steps };
+  const { schemaVersion, id, question, createdAt, agent, steps } = run;
+  return { schemaVersion, id, question, createdAt, agent, steps };
 }
 
 function phaseOf(run: RunOf<'running' | 'writing'>): StoppedIn {
@@ -120,18 +124,19 @@ function phaseOf(run: RunOf<'running' | 'writing'>): StoppedIn {
     : {
         phase: 'writing',
         language: run.language,
+        writingStartedAt: run.writingStartedAt,
         ...limitField(run.stoppedAtLimit),
       };
 }
 
-function backInPhase(run: RunOf<'paused' | 'interrupted' | 'failed'>): Run {
+function backInPhase(run: RunOf<'paused' | 'interrupted' | 'failed'>, at: number): Run {
   return run.stoppedIn.phase === 'running'
     ? { ...commonFields(run), status: 'running' }
     : {
         ...commonFields(run),
         status: 'writing',
         language: run.stoppedIn.language,
-        report: '',
+        writingStartedAt: at,
         ...limitField(run.stoppedIn.stoppedAtLimit),
       };
 }

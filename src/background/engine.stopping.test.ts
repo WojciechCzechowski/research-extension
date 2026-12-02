@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { Action } from '../shared/contract';
 import { DEFAULT_LIMITS, FALLBACK_REPORT_LANGUAGE, type Limits } from '../shared/limits';
 import type { Run } from '../shared/run';
-import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
+import {
+  fakeWeb,
+  inMemoryStore,
+  onlineNetwork,
+  recordingStore,
+  reportsSavedBeforeDone,
+  scriptedAgent,
+  testClock,
+} from '../test/fakes';
 import { createRunEngine } from './engine';
 import type { Agent, Clock, ReportBrief, Store } from './interfaces';
 
@@ -64,7 +72,7 @@ function hangingAgent(options: {
 }
 
 function setup(agent: Agent, options: { limits?: Partial<Limits>; clock?: Clock } = {}) {
-  const store = inMemoryStore();
+  const { store, saved } = recordingStore();
   const engine = createRunEngine({
     agent,
     web: fakeWeb({ tidal: [RESULT] }, { [RESULT.url]: PAGE }),
@@ -74,7 +82,7 @@ function setup(agent: Agent, options: { limits?: Partial<Limits>; clock?: Clock 
     limits: { ...DEFAULT_LIMITS, ...options.limits },
   });
   const latest = async (): Promise<Run | undefined> => store.getActiveRun();
-  return { engine, store, latest };
+  return { engine, store, saved, latest };
 }
 
 const until = (condition: () => boolean) =>
@@ -134,17 +142,18 @@ describe('Cancel', () => {
     expect(await store.getActiveRun()).toBeUndefined();
   });
 
-  it('stops a Report that is being written and discards it', async () => {
-    const hanging = hangingAgent({ actions: [finish], hangAfterChunks: 1 });
-    const { engine, store } = setup(hanging.agent);
+  it('stops a Report that is being written and discards it: no part of it is ever saved', async () => {
+    const hanging = hangingAgent({ actions: [finish], hangAfterChunks: 2 });
+    const { engine, store, saved } = setup(hanging.agent);
 
     const finished = engine.startRun(QUESTION);
-    await until(() => hanging.chunks() === 1);
+    await until(() => hanging.chunks() === 2);
     await engine.cancel();
     const run = await store.getRun(await finished);
 
     expect(run?.status).toBe('cancelled');
     expect(run).not.toHaveProperty('report');
+    expect(reportsSavedBeforeDone(saved)).toEqual([]);
   });
 
   it('lets a new Run start afterwards', async () => {

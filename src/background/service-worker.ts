@@ -29,6 +29,7 @@ import { withTabCleanup } from './web/tabCleanup';
 import { createTabFallback } from './web/tabFallback';
 import { createRealWeb } from './web/realWeb';
 import type { Web } from './interfaces';
+import type { RunAgent } from '../shared/run';
 
 // The Mock scenario chosen in the settings; the Happy path until one is chosen.
 async function chosenMockScenario(): Promise<MockScenario> {
@@ -38,6 +39,14 @@ async function chosenMockScenario(): Promise<MockScenario> {
 // The limits chosen in the settings, read each time research begins or continues.
 async function chosenLimits() {
   return limitsOf((await chrome.storage.local.get(LIMITS_KEY))[LIMITS_KEY]);
+}
+
+// The Agent a new Run is started with, recorded on it (ADR 0013).
+async function chosenAgent(): Promise<RunAgent> {
+  const stored = await chrome.storage.local.get([MODE_KEY, MODEL_KEY, MOCK_SCENARIO_KEY]);
+  return modeOf(stored[MODE_KEY]) === 'ownKey'
+    ? { mode: 'byok', model: modelOf(stored[MODEL_KEY]) }
+    : { mode: 'mock', scenario: mockScenarioOf(stored[MOCK_SCENARIO_KEY]) };
 }
 
 // The real web in own-key mode, the fake one otherwise; chosen at each call.
@@ -120,6 +129,7 @@ const engine = createRunEngine({
   clock: systemClock,
   network: { isOnline: () => navigator.onLine },
   limits: chosenLimits,
+  chosenAgent,
 });
 
 // Open the side panel when the toolbar button is clicked.

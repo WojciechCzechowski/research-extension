@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RUN_SCHEMA_VERSION, type Run, type Step } from '../shared/run';
 import { markdownFileName, reportToMarkdown } from './reportMarkdown';
+import { TEST_AGENT } from '../test/testAgent';
 
 const page = (url: string, title: string): Step => ({
   status: 'done',
@@ -13,6 +14,7 @@ const page = (url: string, title: string): Step => ({
 function doneRun(report: string): Extract<Run, { status: 'done' }> {
   return {
     schemaVersion: RUN_SCHEMA_VERSION,
+    agent: TEST_AGENT,
     id: 'r1',
     question: 'Ile energii produkują elektrownie pływowe?',
     createdAt: 0,

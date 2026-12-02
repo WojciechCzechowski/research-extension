@@ -44,15 +44,18 @@ function RunReport({ run }: { run: Run }) {
       </>
     );
   }
+  // The Report appears once it is complete, never in part (ADR 0013).
   return (
     <>
       <p className="report-question">{run.question}</p>
       {run.status === 'writing' ? (
         <p role="status" className="badge active">Writing report…</p>
       ) : (
-        <Actions run={run} />
+        <>
+          <Actions run={run} />
+          <Report run={run} />
+        </>
       )}
-      <Report run={run} />
     </>
   );
 }

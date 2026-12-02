@@ -5,12 +5,23 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { parseReport, type Block, type Inline } from './reportMarkup';
 
 type ReportRun = RunOf<'writing' | 'done'>;
+type DoneRun = RunOf<'done'>;
 
-// The Report and its Sources, as it streams and once it is done. It is busy
-// while streaming and never announced word by word (ADR 0011). If it can't be
-// rendered, its plain text is shown with a Copy button instead.
+// The Report and its Sources once it is done. While it is written the region
+// is busy and holds one quiet line: the Report appears whole, in one change,
+// and is never shown in part (ADR 0013). If it can't be rendered, its plain
+// text is shown with a Copy button instead.
 // `id` names the Report's region, which can take focus for "Go to report".
 export function Report({ run, id }: { run: ReportRun; id?: string }) {
+  if (run.status === 'writing') {
+    return (
+      <ReportRegion run={run} id={id}>
+        <p lang="en" className="hint">
+          {writingText(sourcesOf(run).length)}
+        </p>
+      </ReportRegion>
+    );
+  }
   return (
     <ErrorBoundary fallback={<PlainReport run={run} id={id} />}>
       <RenderedReport run={run} id={id} />
@@ -28,7 +39,12 @@ function useLinkIds() {
 }
 type LinkIds = ReturnType<typeof useLinkIds>;
 
-function RenderedReport({ run, id }: { run: ReportRun; id: string | undefined }) {
+export function writingText(sources: number): string {
+  if (sources === 0) return 'Writing report…';
+  return `Writing report from ${sources} ${sources === 1 ? 'source' : 'sources'}…`;
+}
+
+function RenderedReport({ run, id }: { run: DoneRun; id: string | undefined }) {
   const ids = useLinkIds();
   // The Report's headings nest under the region's h2 "Report".
   const { blocks, cited } = useMemo(() => parseReport(run.report, 3), [run.report]);
@@ -197,7 +213,7 @@ function SourcesList({ sources, cited, ids }: { sources: Source[]; cited: Set<nu
 }
 
 // Shown when the Report can't be rendered, so the user still gets the text.
-function PlainReport({ run, id }: { run: ReportRun; id: string | undefined }) {
+function PlainReport({ run, id }: { run: DoneRun; id: string | undefined }) {
   const [copied, setCopied] = useState<'yes' | 'failed' | undefined>();
   const copy = () => {
     navigator.clipboard.writeText(run.report).then(

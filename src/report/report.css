@@ -48,7 +48,6 @@ main > .badge {
     border-top: 0;
   }
 
-  .report[aria-busy='true']::after,
   .report-actions,
   .back-link,
   [role='tooltip'],

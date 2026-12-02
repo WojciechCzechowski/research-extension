@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { sendCommand } from "../shared/commands";
-import { LIMIT_NAMES, SLOW_STEP_MS } from "../shared/limits";
+import { LIMIT_NAMES, SLOW_STEP_MS, slowWritingMs } from "../shared/limits";
 import {
   isActive,
   isRun,
@@ -17,6 +17,7 @@ import {
   RUN_INDEX_KEY,
   runKey,
   type Run,
+  type RunOf,
   type StepFailureCode,
   type Step,
 } from "../shared/run";
@@ -337,6 +338,10 @@ function RunView({ run, runIsActive }: { run: Run; runIsActive: boolean }) {
         <p className="notice warning">{retryMessage(run.retry)}</p>
       )}
       {run.status === "running" && <SlowStepMessage run={run} />}
+      {/* A rate-limit wait has its own message above. */}
+      {run.status === "writing" && !run.retry && (
+        <SlowWritingMessage run={run} />
+      )}
       {(run.status === "writing" || run.status === "done") &&
         run.stoppedAtLimit && (
           <p className="notice">
@@ -362,8 +367,9 @@ function RunView({ run, runIsActive }: { run: Run; runIsActive: boolean }) {
         )}
         {/* Focus is never moved for the user; this lets them go when they
             choose (ADR 0011). A sighted user sees the Report right below, so
-            it shows only when a keyboard reaches it, like a skip link. */}
-        {hasReport && (
+            it shows only when a keyboard reaches it, like a skip link. There
+            is nothing to go to until the Report is complete (ADR 0013). */}
+        {run.status === "done" && (
           <button
             type="button"
             className="button skip-link"
@@ -456,12 +462,13 @@ function canResume(run: Run): boolean {
   );
 }
 
-// While the Run researches, its Steps are what the user watches; once the
-// Report is being written, they fold under a summary so the Report leads.
+// The Steps are what the user watches while the Run researches and while its
+// Report is written. Once the Report is done they fold under a summary, in the
+// same change that shows the Report, so the Report leads (ADR 0013).
 function StepList({ run }: { run: Run }) {
   if (run.steps.length === 0) return null;
   const pages = run.steps.filter((step) => pageOf(step)).length;
-  const open = run.status !== "writing" && run.status !== "done";
+  const open = run.status !== "done";
   return (
     <details className="steps" open={open}>
       <summary>
@@ -555,24 +562,40 @@ function lastProgressAt(run: Run): number {
   return last.status === "pending" ? last.startedAt : last.finishedAt;
 }
 
-function SlowStepMessage({ run }: { run: Run }) {
-  const since = lastProgressAt(run);
+// Whether `ms` have passed since `since`, updated once they have.
+function useHasPassed(since: number, ms: number): boolean {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    const wait = since + SLOW_STEP_MS - Date.now();
+    const wait = since + ms - Date.now();
     if (wait <= 0) {
       setNow(Date.now());
       return;
     }
     const timer = setTimeout(() => setNow(Date.now()), wait);
     return () => clearTimeout(timer);
-  }, [since]);
+  }, [since, ms]);
 
-  if (now - since < SLOW_STEP_MS) return null;
+  return now - since >= ms;
+}
+
+function SlowStepMessage({ run }: { run: Run }) {
+  if (!useHasPassed(lastProgressAt(run), SLOW_STEP_MS)) return null;
   return (
     <p className="notice warning">
       Taking longer than usual. You can wait or write the report now.
+    </p>
+  );
+}
+
+// A slow Report is not a frozen one: past the time writing usually takes for
+// the Run's Agent, the panel says so and points at Cancel (ADR 0013).
+function SlowWritingMessage({ run }: { run: RunOf<"writing"> }) {
+  if (!useHasPassed(run.writingStartedAt, slowWritingMs(run.agent))) return null;
+  return (
+    <p className="notice">
+      Still writing the report. This can take a couple of minutes. You can wait
+      or cancel.
     </p>
   );
 }

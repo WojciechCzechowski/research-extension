@@ -6,6 +6,7 @@ import { RUN_INDEX_KEY, RUN_SCHEMA_VERSION, runKey, type Run, type Step } from '
 import { MOCK_SCENARIO_KEY, MODE_KEY, MODEL_KEY } from '../shared/settings';
 import { installFakeChrome } from '../test/fakeChrome';
 import { SidePanel } from './SidePanel';
+import { TEST_AGENT } from '../test/testAgent';
 
 // Seam 2: Settings as their own view in the side panel (ticket 21).
 
@@ -22,7 +23,7 @@ function step(n: number): Step {
 }
 
 function running(steps: Step[]): Run {
-  return { schemaVersion: RUN_SCHEMA_VERSION, id: 'r1', question: QUESTION, createdAt: Date.now(), status: 'running', steps };
+  return { schemaVersion: RUN_SCHEMA_VERSION, agent: TEST_AGENT, id: 'r1', question: QUESTION, createdAt: Date.now(), status: 'running', steps };
 }
 
 function readStep(n: number): Step {

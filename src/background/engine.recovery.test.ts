@@ -6,6 +6,7 @@ import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock, toggle
 import { createRunEngine } from './engine';
 import type { Agent, Store, Web } from './interfaces';
 import { recoverOnStart } from './recovery';
+import { TEST_AGENT } from '../test/testAgent';
 
 // Recovery (ADR 0006). A second engine on the same Store stands in for the
 // service worker starting again after the browser stopped it.
@@ -80,7 +81,9 @@ describe('Recovery after the service worker stops', () => {
 
   it('starts an interrupted Report over instead of adding to it', async () => {
     const { store, run } = await runStoppedPartWay(agentStoppingInReport([search, finish]));
-    expect(run).toMatchObject({ status: 'writing', report: REPORT[0] });
+    // The text that had arrived when it stopped was never saved (ADR 0013).
+    expect(run.status).toBe('writing');
+    expect(run).not.toHaveProperty('report');
 
     const second = scriptedAgent([], REPORT);
     await engineOn(store, second.agent).continueActiveRun();
@@ -137,6 +140,7 @@ describe('Recovery after the service worker stops', () => {
     const store = inMemoryStore();
     const paused: Run = {
       schemaVersion: RUN_SCHEMA_VERSION,
+      agent: TEST_AGENT,
       id: 'r1',
       question: QUESTION,
       createdAt: 0,
@@ -199,6 +203,7 @@ describe('Recovery after the browser restarts', () => {
       status: 'interrupted',
       stoppedIn: { phase: 'writing', language: 'en' },
     });
+    expect(await store.getRun(run.id)).not.toHaveProperty('report');
 
     await engine.resume(run.id);
 
@@ -214,6 +219,7 @@ describe('Recovery after the browser restarts', () => {
     const store = inMemoryStore();
     const failed = (id: string, retryable: boolean): Run => ({
       schemaVersion: RUN_SCHEMA_VERSION,
+      agent: TEST_AGENT,
       id,
       question: QUESTION,
       createdAt: 0,
@@ -242,6 +248,7 @@ describe('Recovery after the browser restarts', () => {
     await engine.interruptActiveRun();
     const active: Run = {
       schemaVersion: RUN_SCHEMA_VERSION,
+      agent: TEST_AGENT,
       id: 'active',
       question: 'Another question',
       createdAt: 0,

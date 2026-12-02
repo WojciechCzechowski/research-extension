@@ -1,4 +1,4 @@
-import type { LimitKind } from './run';
+import type { LimitKind, RunAgent } from './run';
 
 // The limits a Run works within. These are the defaults; the user can change them in the settings.
 export const DEFAULT_LIMITS = {
@@ -47,8 +47,21 @@ export const AGENT_PAGE_CHARS = 40_000;
 // How much of each Source's text the Agent is given to write the Report from.
 export const REPORT_EXCERPT_CHARS = 4_000;
 
-// While the Report streams, it is saved at most this often (ADR 0007).
-export const REPORT_SAVE_INTERVAL_MS = 150;
+// How long writing the Report usually takes at most, per Agent. Past it, the
+// panel says it is still writing and offers Cancel (ADR 0013). A large model
+// writes much more slowly than a small one, so each has its own. The own-key
+// values are starting points, to be tuned against real Runs. The Mock writes
+// for about 8s, so its message shows in a demo.
+export const SLOW_WRITING_MS = {
+  mock: 4_000,
+  'claude-haiku-5-5': 45_000,
+  'claude-sonnet-5-5': 90_000,
+  'claude-opus-5-5': 150_000,
+} as const;
+
+export function slowWritingMs(agent: RunAgent): number {
+  return agent.mode === 'mock' ? SLOW_WRITING_MS.mock : SLOW_WRITING_MS[agent.model];
+}
 
 // How each limit is named in text shown to the user.
 export const LIMIT_NAMES: Record<LimitKind, string> = {

@@ -9,15 +9,20 @@ const base = {
   id: 'r1',
   question: 'q',
   createdAt: 0,
+  agent: { mode: 'mock' as const, scenario: 'happyPath' as const },
   steps: [],
 };
+// Writing first started at 10; it starts again at 20 when the Run goes back to it.
+const FINISHED_AT = 10;
+const BACK_AT = 20;
 const stoppedInRunning: StoppedIn = { phase: 'running' };
-const stoppedInWriting: StoppedIn = { phase: 'writing', language: 'en' };
+const stoppedInWriting: StoppedIn = { phase: 'writing', language: 'en', writingStartedAt: FINISHED_AT };
 const retryable: RunError = { code: 'rate_limited', retryable: true };
 const fatal: RunError = { code: 'auth_failed', retryable: false };
 
 const running: Run = { ...base, status: 'running' };
-const writing: Run = { ...base, status: 'writing', language: 'en', report: '' };
+const writing: Run = { ...base, status: 'writing', language: 'en', writingStartedAt: FINISHED_AT };
+const writingAgain: Run = { ...writing, writingStartedAt: BACK_AT };
 const done: Run = {
   ...base,
   status: 'done',
@@ -43,7 +48,7 @@ const pausedIn = (stoppedIn: StoppedIn): Run => ({
   stoppedIn,
 });
 
-const finish: RunEvent = { type: 'finish', language: 'en' };
+const finish: RunEvent = { type: 'finish', language: 'en', at: FINISHED_AT };
 const reportComplete: RunEvent = {
   type: 'reportComplete',
   report: 'The report',
@@ -52,8 +57,8 @@ const cancel: RunEvent = { type: 'cancel' };
 const fail = (error = retryable): RunEvent => ({ type: 'fail', error });
 const interrupt: RunEvent = { type: 'interrupt' };
 const goOffline: RunEvent = { type: 'goOffline' };
-const backOnline: RunEvent = { type: 'backOnline' };
-const resume: RunEvent = { type: 'resume' };
+const backOnline: RunEvent = { type: 'backOnline', at: BACK_AT };
+const resume: RunEvent = { type: 'resume', at: BACK_AT };
 
 describe('Run lifecycle', () => {
   it.each<[string, Run, RunEvent, Run]>([
@@ -79,11 +84,11 @@ describe('Run lifecycle', () => {
     ['writing --goOffline--> paused', writing, goOffline, pausedIn(stoppedInWriting)],
 
     ['paused(running) --backOnline--> running', pausedIn(stoppedInRunning), backOnline, running],
-    ['paused(writing) --backOnline--> writing', pausedIn(stoppedInWriting), backOnline, writing],
+    ['paused(writing) --backOnline--> writing', pausedIn(stoppedInWriting), backOnline, writingAgain],
     ['interrupted(running) --resume--> running', interruptedIn(stoppedInRunning), resume, running],
-    ['interrupted(writing) --resume--> writing', interruptedIn(stoppedInWriting), resume, writing],
+    ['interrupted(writing) --resume--> writing', interruptedIn(stoppedInWriting), resume, writingAgain],
     ['failed(running, retryable) --resume--> running', failedIn(stoppedInRunning), resume, running],
-    ['failed(writing, retryable) --resume--> writing', failedIn(stoppedInWriting), resume, writing],
+    ['failed(writing, retryable) --resume--> writing', failedIn(stoppedInWriting), resume, writingAgain],
   ])('%s', (_, from, event, to) => {
     expect(transition(from, event)).toEqual({ accepted: true, run: to });
   });
