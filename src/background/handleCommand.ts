@@ -13,5 +13,8 @@ export async function handleCommand(command: Command, engine: RunEngine): Promis
     case 'cancel':
       await engine.cancel();
       return;
+    case 'resume':
+      await engine.resume(command.runId);
+      return;
   }
 }

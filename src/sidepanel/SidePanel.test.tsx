@@ -370,6 +370,58 @@ describe('SidePanel', () => {
     });
   });
 
+  describe('resuming a Run', () => {
+    it('explains an interrupted Run and sends resume for it', async () => {
+      const { storage, sentMessages } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'interrupted',
+        stoppedIn: { phase: 'running' },
+      });
+      render(<SidePanel />);
+
+      expect(await screen.findByText(/browser closed while this Run was in progress/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+
+      expect(sentMessages).toEqual([{ type: 'resume', runId: 'r1' }]);
+      // An interrupted Run is not active, so a new Run could be started instead.
+      expect(screen.queryByText(/already in progress/)).toBeNull();
+    });
+
+    it('offers Resume for a failed Run only when retrying can help', async () => {
+      const { storage } = installFakeChrome();
+      const failed = (retryable: boolean): Run => ({
+        ...runningRun([searchStep]),
+        status: 'failed',
+        stoppedIn: { phase: 'running' },
+        error: { code: retryable ? 'rate_limited' : 'auth_failed', retryable },
+      });
+      await storeRun(storage, failed(true));
+      const { unmount } = render(<SidePanel />);
+      expect(await screen.findByRole('button', { name: 'Resume' })).toBeTruthy();
+      unmount();
+
+      await storeRun(storage, failed(false));
+      render(<SidePanel />);
+      await screen.findByText('Failed');
+      expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    });
+
+    it('offers no Resume for a Run that is done', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'done',
+        language: 'en',
+        report: 'Findings.',
+      });
+      render(<SidePanel />);
+
+      await screen.findByText('Done');
+      expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    });
+  });
+
   describe('settings', () => {
     it('offers the Mock scenarios, with the Happy path chosen until another is', async () => {
       installFakeChrome();

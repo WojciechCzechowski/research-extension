@@ -102,6 +102,7 @@ function RunView({ run }: { run: Run }) {
         </p>
       )}
       {isActive(run) && <RunControls run={run} />}
+      {canResume(run) && <ResumeControl run={run} />}
       <ErrorBoundary fallback={<SectionFailed />}>
         <StepList run={run} />
       </ErrorBoundary>
@@ -141,6 +142,28 @@ function RunControls({ run }: { run: Run }) {
           Keep the Run
         </button>
       </dialog>
+    </div>
+  );
+}
+
+// Resume is offered only where it can help: after a browser restart, or after
+// a failure that retrying may get past (ADR 0008).
+function canResume(run: Run): boolean {
+  return run.status === 'interrupted' || (run.status === 'failed' && run.error.retryable);
+}
+
+function ResumeControl({ run }: { run: Run }) {
+  return (
+    <div>
+      {run.status === 'interrupted' && (
+        <p>
+          The browser closed while this Run was in progress. Resume to continue from where it
+          stopped.
+        </p>
+      )}
+      <button type="button" onClick={() => sendCommand({ type: 'resume', runId: run.id })}>
+        Resume
+      </button>
     </div>
   );
 }

@@ -154,7 +154,27 @@ export function createRunEngine({
     });
   }
 
+  // Carries out a saved pending Step and records its outcome.
+  async function completeStep(run: Run, pending: PendingStep): Promise<Run> {
+    const finished = await carryOutStep(run, pending);
+    run = { ...run, steps: [...run.steps.slice(0, -1), finished] };
+    if (pending.action.name === 'finish')
+      run = transitionOrThrow(run, {
+        type: 'finish',
+        language: pending.action.language,
+      });
+    await store.saveRun(run);
+    return run;
+  }
+
   async function research(run: Run, control: InFlight): Promise<Run> {
+    // A Step left pending when the service worker stopped is run again: every
+    // Action only reads, so this is safe (ADR 0006).
+    const last = run.steps.at(-1);
+    if (run.status === 'running' && last?.status === 'pending') {
+      run = await completeStep(run, last);
+      if (control.requested && run.status === 'running') return finishEarly(run, control.requested);
+    }
     while (run.status === 'running') {
       const limit = limitReached(run);
       if (limit) {
@@ -184,15 +204,7 @@ export function createRunEngine({
       run = { ...run, steps: [...run.steps, pending] };
       await store.saveRun(run);
 
-      const finished = await carryOutStep(run, pending);
-      run = { ...run, steps: [...run.steps.slice(0, -1), finished] };
-
-      if (action.name === 'finish')
-        run = transitionOrThrow(run, {
-          type: 'finish',
-          language: action.language,
-        });
-      await store.saveRun(run);
+      run = await completeStep(run, pending);
       if (control.requested && run.status === 'running') return finishEarly(run, control.requested);
     }
     return run;
@@ -215,7 +227,8 @@ export function createRunEngine({
   async function writeReport(run: Run, control: InFlight): Promise<Run> {
     if (run.status !== 'writing')
       throw new Error(`Cannot write the Report while the Run is ${run.status}`);
-    let draft = run;
+    // A Report interrupted part way is written again from the start (ADR 0006).
+    let draft: Run = { ...run, report: '' };
     let lastSavedAt = -Infinity;
     let finished = false;
     let laterSaveScheduled = false;
@@ -271,19 +284,28 @@ export function createRunEngine({
     return done;
   }
 
-  // Resuming an `interrupted` or retryable `failed` Run must also check for an
-  // active Run (ticket 09). Set while a Run is being started, so two starts in the same moment cannot
-  // both pass the check before either has saved its Run.
+  // Set while a Run is being started or resumed, so two in the same moment
+  // cannot both pass the check for an active Run before either has saved it.
   let starting = false;
+  const alreadyActive = () =>
+    new Error('A Run is already active; only one Run can be active at a time');
+
+  // Carries the Run this engine has claimed through to its end.
+  async function drive(run: Run, control: InFlight): Promise<Run> {
+    try {
+      run = await research(run, control);
+      if (run.status === 'writing') run = await writeReport(run, control);
+      return run;
+    } finally {
+      if (inFlight === control) inFlight = undefined;
+    }
+  }
 
   async function addNewRun(question: string): Promise<Run> {
-    const alreadyActive = new Error(
-      'A Run is already active; only one Run can be active at a time',
-    );
-    if (starting) throw alreadyActive;
+    if (starting || inFlight) throw alreadyActive();
     starting = true;
     try {
-      if (await store.getActiveRun()) throw alreadyActive;
+      if (await store.getActiveRun()) throw alreadyActive();
       const run: Run = {
         schemaVersion: RUN_SCHEMA_VERSION,
         id: crypto.randomUUID(),
@@ -311,16 +333,74 @@ export function createRunEngine({
     // Starts a Run and carries it through to its Report. Resolves with the
     // Run's id once the Run has finished. Rejects if another Run is active.
     async startRun(question: string): Promise<string> {
-      let run = await addNewRun(question);
+      const run = await addNewRun(question);
       const control = inFlight;
       if (!control) throw new Error('The Run has no control');
+      await drive(run, control);
+      return run.id;
+    },
+
+    // Continues the active Run after the service worker started again, or when
+    // the keep-alive alarm wakes it (ADR 0006). Resolves once the Run has
+    // finished. Does nothing if this engine is already working on a Run, or
+    // the active Run is not researching or writing (a `paused` Run waits for
+    // the network).
+    async continueActiveRun(): Promise<void> {
+      if (starting || inFlight) return;
+      // Claimed before the Store is read, so a Cancel that arrives meanwhile
+      // reaches this Run's loop.
+      const control = newInFlight();
+      inFlight = control;
+      let run: Run | undefined;
       try {
-        run = await research(run, control);
-        if (run.status === 'writing') await writeReport(run, control);
-        return run.id;
-      } finally {
+        run = await store.getActiveRun();
+      } catch (error) {
         inFlight = undefined;
+        throw error;
       }
+      if (run?.status !== 'running' && run?.status !== 'writing') {
+        inFlight = undefined;
+        if (run && control.requested === 'cancel')
+          await store.saveRun(transitionOrThrow(run, { type: 'cancel' }));
+        return;
+      }
+      await drive(run, control);
+    },
+
+    // After a browser restart a Run is not continued without the user: the
+    // active Run waits as `interrupted` until it is resumed (ADR 0006).
+    async interruptActiveRun(): Promise<void> {
+      if (inFlight) return;
+      const run = await store.getActiveRun();
+      if (run?.status === 'running' || run?.status === 'writing')
+        await store.saveRun(transitionOrThrow(run, { type: 'interrupt' }));
+    },
+
+    // Resume an `interrupted` or retryable `failed` Run: it returns to the
+    // phase it stopped in and is carried through to its end. Rejects if the
+    // Run cannot be resumed or another Run is active.
+    async resume(runId: string): Promise<void> {
+      if (starting || inFlight) throw alreadyActive();
+      starting = true;
+      let run: Run;
+      let control: InFlight;
+      try {
+        if (await store.getActiveRun()) throw alreadyActive();
+        const stopped = await store.getRun(runId);
+        if (!stopped) throw new Error(`There is no Run ${runId} to resume`);
+        run = transitionOrThrow(stopped, { type: 'resume' });
+        control = newInFlight();
+        inFlight = control;
+        try {
+          await store.saveRun(run);
+        } catch (error) {
+          inFlight = undefined;
+          throw error;
+        }
+      } finally {
+        starting = false;
+      }
+      await drive(run, control);
     },
 
     // "Write report now": ends the research and writes the Report from what
