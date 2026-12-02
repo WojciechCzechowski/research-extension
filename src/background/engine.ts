@@ -456,7 +456,44 @@ export function createRunEngine({
     }
   }
 
+  // Set while `continueActiveRun` has claimed the engine but not yet read
+  // whether there is a Run to continue. A Start or Resume that arrives in
+  // that moment, e.g. the one that woke the service worker, waits for the
+  // check instead of failing as if a Run were active.
+  let checkingForActiveRun: Promise<void> | undefined;
+  async function afterActiveRunCheck(): Promise<void> {
+    while (checkingForActiveRun) await checkingForActiveRun;
+  }
+
+  // Reads the active Run for `continueActiveRun` and decides whether this
+  // engine carries it on. When there is nothing to carry on, the claim is
+  // released before this resolves, so a waiting Start sees the engine free.
+  async function claimActiveRun(
+    control: InFlight,
+  ): Promise<{ run: Run; resumed: boolean } | undefined> {
+    let run: Run | undefined;
+    try {
+      run = await store.getActiveRun();
+      // A `paused` Run continues once the browser is back online (checked on
+      // the keep-alive alarm); the circuit breaker's count starts afresh.
+      if (run?.status === 'paused' && network.isOnline() && !control.requested) {
+        run = transitionOrThrow(run, { type: 'backOnline', at: clock.now() });
+        await store.saveRun(run);
+        return { run, resumed: true };
+      }
+    } catch (error) {
+      inFlight = undefined;
+      throw error;
+    }
+    if (run?.status === 'running' || run?.status === 'writing') return { run, resumed: false };
+    inFlight = undefined;
+    if (run && control.requested === 'cancel')
+      await store.saveRun(transitionOrThrow(run, { type: 'cancel' }));
+    return undefined;
+  }
+
   async function addNewRun(question: string): Promise<Run> {
+    await afterActiveRunCheck();
     if (starting || inFlight) throw alreadyActive();
     starting = true;
     try {
@@ -514,33 +551,19 @@ export function createRunEngine({
       // reaches this Run's loop.
       const control = newInFlight();
       inFlight = control;
-      let run: Run | undefined;
+      const claim = claimActiveRun(control);
+      const check = claim.then(
+        () => undefined,
+        () => undefined,
+      );
+      checkingForActiveRun = check;
+      let claimed: Awaited<typeof claim>;
       try {
-        run = await store.getActiveRun();
-      } catch (error) {
-        inFlight = undefined;
-        throw error;
+        claimed = await claim;
+      } finally {
+        if (checkingForActiveRun === check) checkingForActiveRun = undefined;
       }
-      // A `paused` Run continues once the browser is back online (checked on
-      // the keep-alive alarm); the circuit breaker's count starts afresh.
-      if (run?.status === 'paused' && network.isOnline() && !control.requested) {
-        run = transitionOrThrow(run, { type: 'backOnline', at: clock.now() });
-        try {
-          await store.saveRun(run);
-        } catch (error) {
-          inFlight = undefined;
-          throw error;
-        }
-        await drive(run, control, true);
-        return;
-      }
-      if (run?.status !== 'running' && run?.status !== 'writing') {
-        inFlight = undefined;
-        if (run && control.requested === 'cancel')
-          await store.saveRun(transitionOrThrow(run, { type: 'cancel' }));
-        return;
-      }
-      await drive(run, control);
+      if (claimed) await drive(claimed.run, control, claimed.resumed);
     },
 
     // After a browser restart a Run is not continued without the user: the
@@ -556,6 +579,7 @@ export function createRunEngine({
     // phase it stopped in and is carried through to its end. Rejects if the
     // Run cannot be resumed or another Run is active.
     async resume(runId: string): Promise<void> {
+      await afterActiveRunCheck();
       if (starting || inFlight) throw alreadyActive();
       starting = true;
       let run: Run;

@@ -75,10 +75,17 @@ export function SidePanel() {
   const [question, setQuestion] = useQuestionDraft();
   const [composing, setComposing] = useState(false);
   const composerFolded = run !== undefined && !composing && question === "";
+  // Commands are one-way, so the question stays in the field until its Run
+  // appears: if the Run does not start, the user has not lost what they typed.
+  const startSent = useRef(false);
   // A newly started Run is what the user wants to see.
   useEffect(() => {
     setOpenedId(undefined);
     setComposing(false);
+    if (startSent.current) {
+      startSent.current = false;
+      setQuestion("");
+    }
   }, [latestRunId]);
   const heading = useRef<HTMLHeadingElement>(null);
   // The panel shows one view at a time: research, Settings (ticket 21) or
@@ -181,6 +188,7 @@ export function SidePanel() {
                   runIsActive={runIsActive}
                   focusOnOpen={composing}
                   onStart={() => {
+                    startSent.current = true;
                     // The composer folds once the new Run is shown; focus
                     // follows the user's question there instead of being lost.
                     focusOnReturn.current = "run";
@@ -292,8 +300,6 @@ function QuestionForm({
     event.preventDefault();
     if (!trimmed || runIsActive) return;
     sendCommand({ type: "start", question: trimmed });
-    // The question becomes the Run's heading, so the field is cleared.
-    setQuestion("");
     onStart();
   };
 
