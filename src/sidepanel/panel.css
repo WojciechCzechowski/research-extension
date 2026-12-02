@@ -644,6 +644,15 @@ dialog .button-row {
   color: var(--danger);
 }
 
+.step.is-interrupted .step-icon {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.step.is-stopped .step-body {
+  color: var(--text-muted);
+}
+
 .step.is-pending .step-icon {
   background: var(--accent-soft);
   color: var(--accent);
