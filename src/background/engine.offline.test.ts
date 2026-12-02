@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../shared/contract';
-import { fakeWeb, inMemoryStore, scriptedAgent, testClock, toggleableNetwork } from '../test/fakes';
+import { TIMEOUTS } from '../shared/limits';
+import { fakeWeb, inMemoryStore, manualClock, scriptedAgent, testClock, toggleableNetwork } from '../test/fakes';
 import { createRunEngine } from './engine';
-import { AgentFailure, type Agent, type Web } from './interfaces';
+import { AgentFailure, WebFailure, type Agent, type Web } from './interfaces';
 
 // Offline → paused → automatic continue (ADR 0008, ADR 0012).
 
@@ -68,6 +69,10 @@ describe('Offline and back online', () => {
       stoppedIn: { phase: 'writing', language: 'en' },
     });
 
+    // The alarm fires while still offline: nothing changes.
+    await engine.continueActiveRun();
+    expect((await store.getRun(id))?.status).toBe('paused');
+
     network.setOnline(true);
     const second = scriptedAgent([], REPORT);
     const resumed = setupOn(store, network, second.agent);
@@ -87,6 +92,48 @@ describe('Offline and back online', () => {
     };
     const engine = createRunEngine({ agent, web, store, clock: testClock(), network });
 
+    const id = await engine.startRun(QUESTION);
+    expect(await store.getRun(id)).toMatchObject({ status: 'paused', stoppedIn: { phase: 'running' } });
+  });
+
+  it('keeps a Step that failed only because the network dropped pending, and runs it again', async () => {
+    const { agent } = scriptedAgent([search, open, finish], REPORT);
+    let drop = true;
+    const { network, store, engine } = setup(agent, {
+      search: web.search,
+      async readPage(url) {
+        if (drop) {
+          drop = false;
+          network.setOnline(false);
+          throw new WebFailure('page_timeout');
+        }
+        return web.readPage(url);
+      },
+    });
+    const id = await engine.startRun(QUESTION);
+    expect((await store.getRun(id))?.steps.map((step) => step.status)).toEqual(['done', 'pending']);
+
+    network.setOnline(true);
+    await engine.continueActiveRun();
+    const run = await store.getRun(id);
+    expect(run?.status).toBe('done');
+    expect(run?.steps.map((step) => step.status)).toEqual(['done', 'done', 'done']);
+  });
+
+  it('pauses instead of failing when a decision times out while offline', async () => {
+    const network = toggleableNetwork();
+    const store = inMemoryStore();
+    const clock = manualClock();
+    const agent: Agent = {
+      decide() {
+        network.setOnline(false);
+        // Once the engine has started its timer.
+        queueMicrotask(() => clock.advance(TIMEOUTS.decisionMs));
+        return new Promise<never>(() => {});
+      },
+      async *writeReport() {},
+    };
+    const engine = createRunEngine({ agent, web, store, clock: clock.clock, network });
     const id = await engine.startRun(QUESTION);
     expect(await store.getRun(id)).toMatchObject({ status: 'paused', stoppedIn: { phase: 'running' } });
   });

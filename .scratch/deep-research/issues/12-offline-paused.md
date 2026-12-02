@@ -4,10 +4,10 @@
 
 **Blocked by:** 09 (Recovery)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The Network interface reports online/offline; tests use a toggleable fake
-- [ ] Going offline moves a `running` or `writing` Run to `paused`; the panel says so in text
-- [ ] Back online (checked on the keep-alive alarm) returns the Run to its recorded phase
-- [ ] Cancel works from `paused`
-- [ ] Seam 1 test: offline then back online, in both phases
+- [x] The Network interface reports online/offline; tests use a toggleable fake
+- [x] Going offline moves a `running` or `writing` Run to `paused`; the panel says so in text
+- [x] Back online (checked on the keep-alive alarm) returns the Run to its recorded phase
+- [x] Cancel works from `paused`
+- [x] Seam 1 test: offline then back online, in both phases

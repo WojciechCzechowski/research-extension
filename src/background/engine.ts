@@ -231,10 +231,10 @@ export function createRunEngine({
     return paused;
   }
 
-  // A connection error while the browser is offline is the network dropping,
-  // not a failure of the Run.
-  const lostConnection = (error: RunError) =>
-    error.code === 'connection_error' && !network.isOnline();
+  // A connection error or a timeout while the browser is offline is the
+  // network dropping, not a failure of the Run.
+  const isNetworkDrop = (code: RunError['code']) =>
+    (code === 'connection_error' || code === 'agent_timeout') && !network.isOnline();
 
   async function fail(run: Run, error: RunError): Promise<Run> {
     run = transitionOrThrow(run, { type: 'fail', error });
@@ -262,6 +262,9 @@ export function createRunEngine({
   // Carries out a saved pending Step and records its outcome.
   async function completeStep(run: Run, pending: PendingStep): Promise<Run> {
     const finished = await carryOutStep(run, pending);
+    // A Step that failed while offline is left pending, so it is run again
+    // once back online instead of costing the Run a failed Step.
+    if (finished.status === 'failed' && !network.isOnline()) return run;
     run = { ...run, steps: [...run.steps.slice(0, -1), finished] };
     if (pending.action.name === 'finish')
       run = transitionOrThrow(run, {
@@ -307,7 +310,7 @@ export function createRunEngine({
       const decided = await Promise.race([decide(run, control), control.stopped]);
       if (typeof decided === 'string') return finishEarly(run, decided);
       if (decided.type === 'failed')
-        return lostConnection(decided.error) ? pause(run) : fail(run, decided.error);
+        return isNetworkDrop(decided.error.code) ? pause(run) : fail(run, decided.error);
       if (decided.type === 'rateLimited') {
         run = afterRateLimit(run, decided.retryAfterMs);
         await store.saveRun(run);
@@ -380,6 +383,7 @@ export function createRunEngine({
       return enqueueSave(draft);
     };
 
+    const goOffline = (from: WorkingRun) => transitionOrThrow(from, { type: 'goOffline' });
     const chunks = agent.writeReport(reportBriefOf(run))[Symbol.asyncIterator]();
     // Ends writing without waiting for the Agent, which may be stuck, and
     // saves how it ended once the drafts before it are saved.
@@ -400,23 +404,24 @@ export function createRunEngine({
           );
         } catch (error) {
           if (!(error instanceof AgentFailure)) throw error;
-          const failure = runError(error.code);
           return await stop(
             error.code === 'rate_limited'
               ? afterRateLimit(draft, error.retryAfterMs)
-              : lostConnection(failure)
-                ? transitionOrThrow(draft, { type: 'goOffline' })
-                : transitionOrThrow(draft, { type: 'fail', error: failure }),
+              : isNetworkDrop(error.code)
+                ? goOffline(draft)
+                : transitionOrThrow(draft, { type: 'fail', error: runError(error.code) }),
           );
         }
         if (next === 'cancelled') return await stop(transitionOrThrow(draft, { type: 'cancel' }));
         if (next === TIMED_OUT)
           return await stop(
-            transitionOrThrow(draft, { type: 'fail', error: runError('agent_timeout') }),
+            isNetworkDrop('agent_timeout')
+              ? goOffline(draft)
+              : transitionOrThrow(draft, { type: 'fail', error: runError('agent_timeout') }),
           );
         if (next.done) break;
         // The partial Report is dropped: it is written again once back online.
-        if (!network.isOnline()) return await stop(transitionOrThrow(draft, { type: 'goOffline' }));
+        if (!network.isOnline()) return await stop(goOffline(draft));
         const chunk = next.value;
         // Text is arriving, so the retry the Run waited for is over.
         const { retry: _, ...rest } = draft;
@@ -513,8 +518,9 @@ export function createRunEngine({
     // Continues the active Run after the service worker started again, or when
     // the keep-alive alarm wakes it (ADR 0006). Resolves once the Run has
     // finished. Does nothing if this engine is already working on a Run, or
-    // the active Run is not researching or writing (a `paused` Run waits for
-    // the network).
+    // the active Run is not researching, writing or `paused`. A `paused` Run
+    // returns to the phase it was in once the browser is back online, and
+    // waits while it is not.
     async continueActiveRun(): Promise<void> {
       if (starting || inFlight) return;
       // Claimed before the Store is read, so a Cancel that arrives meanwhile
