@@ -2,19 +2,27 @@ import type { Action } from '../shared/contract';
 import {
   DEFAULT_LIMITS,
   FALLBACK_REPORT_LANGUAGE,
+  MAX_FAILED_STEPS_IN_A_ROW,
+  MAX_RATE_LIMIT_RETRIES,
+  RATE_LIMIT_BACKOFF_MS,
   REPORT_SAVE_INTERVAL_MS,
+  TIMEOUTS,
   type Limits,
 } from '../shared/limits';
 import {
   RUN_SCHEMA_VERSION,
+  runError,
   type LimitKind,
   type Run,
+  type RunError,
+  type RunOf,
   type Step,
   type StepFailureCode,
   type StepResult,
 } from '../shared/run';
 import { isDiscoveredUrl } from './discoveredUrls';
 import {
+  AgentFailure,
   InvalidAgentReply,
   WebFailure,
   type Agent,
@@ -30,6 +38,29 @@ import { reportBriefOf } from './reportBrief';
 const MAX_DECISION_ATTEMPTS = 2;
 
 type PendingStep = Extract<Step, { status: 'pending' }>;
+type WorkingRun = RunOf<'running' | 'writing'>;
+
+// What one decision came to. A rate limit is not a failure yet: the loop
+// retries it (ADR 0012).
+type Decision =
+  | { type: 'action'; action: Action }
+  | { type: 'rateLimited'; retryAfterMs: number | undefined }
+  | { type: 'failed'; error: RunError };
+
+const TIMED_OUT = Symbol('timed out');
+
+// The failed Steps at the end of the Run, which the circuit breaker counts.
+function failedStepsAtEnd(run: Run): number {
+  let count = 0;
+  for (let i = run.steps.length - 1; i >= 0 && run.steps[i]?.status === 'failed'; i--) count++;
+  return count;
+}
+
+function withoutRetry(run: Run): Run {
+  if (!('retry' in run) || !run.retry) return run;
+  const { retry: _, ...rest } = run;
+  return rest;
+}
 
 export type RunEngineDeps = {
   agent: Agent;
@@ -83,12 +114,29 @@ export function createRunEngine({
   // The Run this engine is working on, if any. Only one Run is active at a time.
   let inFlight: InFlight | undefined;
 
+  // Waits for `work`, but no longer than `ms` (ADR 0012). Work that loses is
+  // left to finish on its own; its result is ignored.
+  async function within<T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+    const timer = clock.startTimer(ms);
+    try {
+      return await Promise.race([work, timer.expired.then((): typeof TIMED_OUT => TIMED_OUT)]);
+    } finally {
+      timer.cancel();
+    }
+  }
+
   async function carryOut(action: Action): Promise<StepResult> {
     switch (action.name) {
-      case 'search':
-        return { type: 'search', results: await web.search(action.query) };
-      case 'open_page':
-        return { type: 'page', ...(await web.readPage(action.url)) };
+      case 'search': {
+        const results = await within(web.search(action.query), TIMEOUTS.searchMs);
+        if (results === TIMED_OUT) throw new WebFailure('search_unavailable');
+        return { type: 'search', results };
+      }
+      case 'open_page': {
+        const page = await within(web.readPage(action.url), TIMEOUTS.pageMs);
+        if (page === TIMED_OUT) throw new WebFailure('page_timeout');
+        return { type: 'page', ...page };
+      }
       case 'finish':
         return { type: 'finish' };
     }
@@ -122,19 +170,61 @@ export function createRunEngine({
   }
 
   // An invalid reply is asked for again once, as a fresh request (ADR 0010),
-  // unless the user has stopped the Run meanwhile. Gives `undefined` when the
-  // second reply in a row is invalid. It only decides: the caller records the
-  // outcome, so a decision that outlives a Cancel can never write to the Run.
-  async function decideWithRetry(run: Run, control: InFlight): Promise<Action | undefined> {
-    for (let attempt = 1; attempt <= MAX_DECISION_ATTEMPTS; attempt++) {
+  // unless the user has stopped the Run meanwhile; a second invalid reply in a
+  // row fails the Run. A decision that takes too long fails it as
+  // `agent_timeout`. It only decides: the caller records the outcome, so a
+  // decision that outlives a Cancel can never write to the Run.
+  async function decide(run: Run, control: InFlight): Promise<Decision> {
+    for (let attempt = 1; ; attempt++) {
       try {
-        return await agent.decide(run);
+        const action = await within(agent.decide(run), TIMEOUTS.decisionMs);
+        if (action === TIMED_OUT) return { type: 'failed', error: runError('agent_timeout') };
+        return { type: 'action', action };
       } catch (error) {
+        if (error instanceof AgentFailure) {
+          return error.code === 'rate_limited'
+            ? { type: 'rateLimited', retryAfterMs: error.retryAfterMs }
+            : { type: 'failed', error: runError(error.code) };
+        }
         if (!(error instanceof InvalidAgentReply)) throw error;
-        if (control.requested) break;
+        if (attempt >= MAX_DECISION_ATTEMPTS || control.requested)
+          return { type: 'failed', error: runError('invalid_agent_reply') };
       }
     }
-    return undefined;
+  }
+
+  // The engine is the only layer that retries (ADR 0012). After a rate limit
+  // the Run records the retry it waits for, so the wait is shown and survives
+  // a restart. The wait doubles each time and is never shorter than the
+  // service asked for. Once the retries are used up, the Run fails, retryable.
+  function afterRateLimit(run: WorkingRun, retryAfterMs: number | undefined): Run {
+    const attempt = (run.retry?.attempt ?? 0) + 1;
+    if (attempt > MAX_RATE_LIMIT_RETRIES)
+      return transitionOrThrow(run, { type: 'fail', error: runError('rate_limited') });
+    const delayMs = Math.max(retryAfterMs ?? 0, RATE_LIMIT_BACKOFF_MS * 2 ** (attempt - 1));
+    return {
+      ...run,
+      retry: { code: 'rate_limited', attempt, delayMs, retryAt: clock.now() + delayMs },
+    };
+  }
+
+  // Waits until a recorded retry is due. Gives what the user asked for if that
+  // ends the wait first.
+  async function waitForRetry<T extends string>(
+    run: Run,
+    interrupted: Promise<T>,
+  ): Promise<T | undefined> {
+    const retry = 'retry' in run ? run.retry : undefined;
+    const wait = retry ? retry.retryAt - clock.now() : 0;
+    if (wait <= 0) return undefined;
+    const outcome = await Promise.race([clock.sleep(wait), interrupted]);
+    return outcome ?? undefined;
+  }
+
+  async function fail(run: Run, error: RunError): Promise<Run> {
+    run = transitionOrThrow(run, { type: 'fail', error });
+    await store.saveRun(run);
+    return run;
   }
 
   function limitReached(run: Run): LimitKind | undefined {
@@ -167,15 +257,28 @@ export function createRunEngine({
     return run;
   }
 
-  async function research(run: Run, control: InFlight): Promise<Run> {
+  // `failedInARow` is how many Steps in a row had failed when this engine took
+  // the Run on: at 3, the circuit breaker stops the Run (ADR 0012).
+  async function research(run: Run, control: InFlight, failedInARow: number): Promise<Run> {
+    // Counts a finished Step; true once too many have failed in a row.
+    const tripsBreaker = (step: Step | undefined) => {
+      failedInARow = step?.status === 'failed' ? failedInARow + 1 : 0;
+      return failedInARow >= MAX_FAILED_STEPS_IN_A_ROW;
+    };
+
     // A Step left pending when the service worker stopped is run again: every
     // Action only reads, so this is safe (ADR 0006).
     const last = run.steps.at(-1);
     if (run.status === 'running' && last?.status === 'pending') {
       run = await completeStep(run, last);
+      if (tripsBreaker(run.steps.at(-1))) return fail(run, runError('repeated_step_failures'));
       if (control.requested && run.status === 'running') return finishEarly(run, control.requested);
     }
     while (run.status === 'running') {
+      // A retry after a rate limit waits for its time, unless the user ends the wait.
+      const interrupted = await waitForRetry(run, control.stopped);
+      if (interrupted) return finishEarly(run, interrupted);
+
       const limit = limitReached(run);
       if (limit) {
         run = stopResearching(run, limit);
@@ -183,28 +286,26 @@ export function createRunEngine({
         break;
       }
       // A decision that is still being made gives way to Cancel or "Write report now".
-      const decided = await Promise.race([decideWithRetry(run, control), control.stopped]);
+      const decided = await Promise.race([decide(run, control), control.stopped]);
       if (typeof decided === 'string') return finishEarly(run, decided);
-      if (!decided) {
-        run = transitionOrThrow(run, {
-          type: 'fail',
-          error: { code: 'invalid_agent_reply', retryable: false },
-        });
+      if (decided.type === 'failed') return fail(run, decided.error);
+      if (decided.type === 'rateLimited') {
+        run = afterRateLimit(run, decided.retryAfterMs);
         await store.saveRun(run);
-        return run;
+        continue;
       }
-      const action = decided;
 
       // Saved as pending before it runs, so a restart can run it again (ADR 0006).
       const pending: PendingStep = {
         status: 'pending',
-        action,
+        action: decided.action,
         startedAt: clock.now(),
       };
-      run = { ...run, steps: [...run.steps, pending] };
+      run = { ...withoutRetry(run), steps: [...run.steps, pending] };
       await store.saveRun(run);
 
       run = await completeStep(run, pending);
+      if (tripsBreaker(run.steps.at(-1))) return fail(run, runError('repeated_step_failures'));
       if (control.requested && run.status === 'running') return finishEarly(run, control.requested);
     }
     return run;
@@ -219,16 +320,32 @@ export function createRunEngine({
     return run;
   }
 
+  // Writes the Report, starting again after a rate limit once its retry is
+  // due, until the Run is done, has failed or has been cancelled.
+  async function writeReport(run: Run, control: InFlight): Promise<Run> {
+    while (run.status === 'writing') {
+      if (await waitForRetry(run, control.cancelled)) {
+        run = transitionOrThrow(run, { type: 'cancel' });
+        await store.saveRun(run);
+        return run;
+      }
+      run = await streamReport(run, control);
+    }
+    return run;
+  }
+
   // Saves the Report as it streams, at most every REPORT_SAVE_INTERVAL_MS, so
   // the UI can show it as it is written without a save per chunk (ADR 0007).
   // Text that arrives within the interval is saved once it is over, even if
   // the stream has stalled. Saves are queued, so a draft can never land after
-  // the finished Run.
-  async function writeReport(run: Run, control: InFlight): Promise<Run> {
+  // the finished Run. A stream that sends no text for TIMEOUTS.reportSilenceMs
+  // fails the Run as `agent_timeout` (ADR 0012). After a rate limit the Run
+  // is given back still writing, with the retry it waits for.
+  async function streamReport(run: Run, control: InFlight): Promise<Run> {
     if (run.status !== 'writing')
       throw new Error(`Cannot write the Report while the Run is ${run.status}`);
     // A Report interrupted part way is written again from the start (ADR 0006).
-    let draft: Run = { ...run, report: '' };
+    let draft: WorkingRun = { ...run, report: '' };
     let lastSavedAt = -Infinity;
     let finished = false;
     let laterSaveScheduled = false;
@@ -243,21 +360,41 @@ export function createRunEngine({
     };
 
     const chunks = agent.writeReport(reportBriefOf(run))[Symbol.asyncIterator]();
+    // Ends writing without waiting for the Agent, which may be stuck, and
+    // saves how it ended once the drafts before it are saved.
+    const stop = async (next: Run) => {
+      void Promise.resolve(chunks.return?.()).catch(() => {});
+      finished = true;
+      await enqueueSave(next);
+      return next;
+    };
     try {
       for (;;) {
         // Cancel ends a Report in progress; "Write report now" has no more to do.
-        const next = await Promise.race([chunks.next(), control.cancelled]);
-        if (next === 'cancelled') {
-          // The Agent may be stuck waiting, so its stream is closed without waiting for it.
-          void Promise.resolve(chunks.return?.()).catch(() => {});
-          finished = true;
-          const cancelled = transitionOrThrow(draft, { type: 'cancel' });
-          await enqueueSave(cancelled);
-          return cancelled;
+        let next: IteratorResult<string> | 'cancelled' | typeof TIMED_OUT;
+        try {
+          next = await within(
+            Promise.race([chunks.next(), control.cancelled]),
+            TIMEOUTS.reportSilenceMs,
+          );
+        } catch (error) {
+          if (!(error instanceof AgentFailure)) throw error;
+          return await stop(
+            error.code === 'rate_limited'
+              ? afterRateLimit(draft, error.retryAfterMs)
+              : transitionOrThrow(draft, { type: 'fail', error: runError(error.code) }),
+          );
         }
+        if (next === 'cancelled') return await stop(transitionOrThrow(draft, { type: 'cancel' }));
+        if (next === TIMED_OUT)
+          return await stop(
+            transitionOrThrow(draft, { type: 'fail', error: runError('agent_timeout') }),
+          );
         if (next.done) break;
         const chunk = next.value;
-        draft = { ...draft, report: draft.report + chunk };
+        // Text is arriving, so the retry the Run waited for is over.
+        const { retry: _, ...rest } = draft;
+        draft = { ...rest, report: draft.report + chunk };
         const wait = lastSavedAt + REPORT_SAVE_INTERVAL_MS - clock.now();
         if (wait <= 0) {
           await saveDraft();
@@ -290,10 +427,12 @@ export function createRunEngine({
   const alreadyActive = () =>
     new Error('A Run is already active; only one Run can be active at a time');
 
-  // Carries the Run this engine has claimed through to its end.
-  async function drive(run: Run, control: InFlight): Promise<Run> {
+  // Carries the Run this engine has claimed through to its end. A resumed Run
+  // starts the circuit breaker's count afresh; one carried on after a restart
+  // keeps it.
+  async function drive(run: Run, control: InFlight, resumed = false): Promise<Run> {
     try {
-      run = await research(run, control);
+      run = await research(run, control, resumed ? 0 : failedStepsAtEnd(run));
       if (run.status === 'writing') run = await writeReport(run, control);
       return run;
     } finally {
@@ -405,7 +544,7 @@ export function createRunEngine({
       } finally {
         starting = false;
       }
-      await drive(run, control);
+      await drive(run, control, true);
     },
 
     // "Write report now": ends the research and writes the Report from what

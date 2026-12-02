@@ -4,12 +4,12 @@
 
 **Blocked by:** 09 (Recovery)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Timeouts via the Clock: decision ~60s, search ~10s, page fetch ~10s, report stream fails after ~30s with no text
-- [ ] Rate limits retried 3 times with back-off respecting `retry-after`, then `failed` with `rate_limited` (retryable); one place owns retries
-- [ ] `agent_timeout`, `connection_error` and `repeated_step_failures` (3 failed Steps in a row) fail the Run as retryable
-- [ ] Every user-facing error says what happened and what the user can do; fatal errors use `role="alert"`
-- [ ] Resume is shown only for retryable failures and continues from the recorded phase
-- [ ] The Rate limited scenario is selectable: three 429s lead to `failed` (retryable) with Resume
-- [ ] Seam 1 tests: rate limited scenario, decision timeout, stalled report stream, circuit breaker; Seam 2 test: alert text and Resume visibility
+- [x] Timeouts via the Clock: decision ~60s, search ~10s, page fetch ~10s, report stream fails after ~30s with no text
+- [x] Rate limits retried 3 times with back-off respecting `retry-after`, then `failed` with `rate_limited` (retryable); one place owns retries
+- [x] `agent_timeout`, `connection_error` and `repeated_step_failures` (3 failed Steps in a row) fail the Run as retryable
+- [x] Every user-facing error says what happened and what the user can do; fatal errors use `role="alert"`
+- [x] Resume is shown only for retryable failures and continues from the recorded phase
+- [x] The Rate limited scenario is selectable: three 429s lead to `failed` (retryable) with Resume
+- [x] Seam 1 tests: rate limited scenario, decision timeout, stalled report stream, circuit breaker; Seam 2 test: alert text and Resume visibility

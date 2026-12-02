@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RUN_SCHEMA_VERSION, type Run, type StoppedIn } from '../shared/run';
+import { RUN_SCHEMA_VERSION, type Run, type RunError, type StoppedIn } from '../shared/run';
 import { type RunEvent, transition } from './lifecycle';
 
 // One row per transition in SPEC.md's lifecycle table, then the rejected ones.
@@ -13,8 +13,8 @@ const base = {
 };
 const stoppedInRunning: StoppedIn = { phase: 'running' };
 const stoppedInWriting: StoppedIn = { phase: 'writing', language: 'en' };
-const retryable = { code: 'rate_limited', retryable: true };
-const fatal = { code: 'invalid_api_key', retryable: false };
+const retryable: RunError = { code: 'rate_limited', retryable: true };
+const fatal: RunError = { code: 'auth_failed', retryable: false };
 
 const running: Run = { ...base, status: 'running' };
 const writing: Run = { ...base, status: 'writing', language: 'en', report: '' };

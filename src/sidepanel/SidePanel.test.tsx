@@ -407,6 +407,72 @@ describe('SidePanel', () => {
       expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
     });
 
+    it('alerts that a retryable failure happened and that resuming may help, and offers Resume', async () => {
+      const { storage, sentMessages } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'failed',
+        stoppedIn: { phase: 'running' },
+        error: { code: 'rate_limited', retryable: true },
+      });
+      render(<SidePanel />);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toMatch(/too many requests/);
+      expect(alert.textContent).toMatch(/resume the Run/);
+      fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+      expect(sentMessages).toEqual([{ type: 'resume', runId: 'r1' }]);
+    });
+
+    it('alerts what to do instead when resuming cannot help, and offers no Resume', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'failed',
+        stoppedIn: { phase: 'running' },
+        error: { code: 'auth_failed', retryable: false },
+      });
+      render(<SidePanel />);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toMatch(/API key was not accepted/);
+      expect(alert.textContent).toMatch(/start a new Run/);
+      expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    });
+
+    it('explains a Run stopped by repeated Step failures', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, {
+        ...runningRun([searchStep]),
+        status: 'failed',
+        stoppedIn: { phase: 'running' },
+        error: { code: 'repeated_step_failures', retryable: true },
+      });
+      render(<SidePanel />);
+
+      expect((await screen.findByRole('alert')).textContent).toMatch(
+        /3 Steps in a row failed.*Check your connection, then resume/,
+      );
+      expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+    });
+
+    it('shows a wait to retry after a rate limit, without an alert', async () => {
+      const { storage } = installFakeChrome();
+      await storeRun(storage, {
+        schemaVersion: RUN_SCHEMA_VERSION,
+        id: 'r1',
+        question: QUESTION,
+        createdAt: 0,
+        status: 'running',
+        steps: [searchStep],
+        retry: { code: 'rate_limited', attempt: 2, delayMs: 4_000, retryAt: 5_000 },
+      });
+      render(<SidePanel />);
+
+      expect(await screen.findByText(/rate limited\). Retrying in 4 s \(retry 2 of 3\)/)).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe('');
+    });
+
     it('offers no Resume for a Run that is done', async () => {
       const { storage } = installFakeChrome();
       await storeRun(storage, {
@@ -433,14 +499,9 @@ describe('SidePanel', () => {
         'Happy path',
         'Prompt injection',
         'Invalid reply',
-        'Rate limited (coming soon)',
+        'Rate limited',
       ]);
-      expect(options.map((option) => (option as HTMLOptionElement).disabled)).toEqual([
-        false,
-        false,
-        false,
-        true,
-      ]);
+      expect(options.some((option) => (option as HTMLOptionElement).disabled)).toBe(false);
       await waitFor(() =>
         expect((screen.getByRole('option', { name: 'Happy path' }) as HTMLOptionElement).selected).toBe(true),
       );

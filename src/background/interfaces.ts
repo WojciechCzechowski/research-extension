@@ -1,17 +1,39 @@
 import type { Action } from '../shared/contract';
-import type { LimitKind, Page, Run, SearchResult, StepFailureCode } from '../shared/run';
+import type { LimitKind, Page, Run, RunFailureCode, SearchResult, StepFailureCode } from '../shared/run';
 import type { Source } from '../shared/sources';
 
 // The five interfaces the Run engine depends on. Mock mode and tests supply
 // fakes for all of them; own-key mode supplies real ones (SPEC.md, "Modules").
 
 // Decides the next Action and writes the Report. It never carries anything out.
+// Both methods reject with `AgentFailure` when the model's service fails. An
+// Agent never retries by itself: the engine is the only layer that does (ADR 0012).
 export interface Agent {
   // Rejects with `InvalidAgentReply` when the reply is not a valid tool call.
   decide(run: Run): Promise<Action>;
   // Streams the Report as plain text with `[n]` Citation markers, where n is a
   // Source's number. A separate call from `finish` (ADR 0004).
   writeReport(brief: ReportBrief): AsyncIterable<string>;
+}
+
+// The ways the model's service can fail a call. A timeout is not among them:
+// the engine times calls out itself (`agent_timeout`).
+export type AgentFailureCode = Extract<
+  RunFailureCode,
+  'rate_limited' | 'connection_error' | 'auth_failed' | 'refused'
+>;
+
+// What `Agent` rejects with when the model's service fails a call. A rate
+// limit is retried by the engine, waiting at least `retryAfterMs` when the
+// service said how long to wait; any other failure fails the Run.
+export class AgentFailure extends Error {
+  constructor(
+    readonly code: AgentFailureCode,
+    readonly retryAfterMs?: number,
+  ) {
+    super(code);
+    this.name = 'AgentFailure';
+  }
 }
 
 // What `Agent.decide` rejects with when the model's reply is not one valid
@@ -64,7 +86,12 @@ export interface Store {
 export interface Clock {
   now(): number;
   sleep(ms: number): Promise<void>;
+  // Ends once `ms` have passed, to time out work waited on alongside it
+  // (ADR 0012). `cancel` stops it once the work is over.
+  startTimer(ms: number): Timer;
 }
+
+export type Timer = { expired: Promise<void>; cancel(): void };
 
 // Not used by the engine yet: the `paused` state arrives in ticket 12.
 export interface Network {

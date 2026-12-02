@@ -12,6 +12,22 @@ export type Limits = { maxSteps: number; maxPages: number; maxRunMs: number };
 // "Write report now", or a limit was reached) is in this language.
 export const FALLBACK_REPORT_LANGUAGE = 'en';
 
+// How long each operation may take before it fails (ADR 0012).
+export const TIMEOUTS = {
+  decisionMs: 60_000, // the Agent choosing an Action: the Run fails with `agent_timeout`
+  searchMs: 10_000, // a search: the Step fails with `search_unavailable`
+  pageMs: 10_000, // reading a page: the Step fails with `page_timeout`
+  reportSilenceMs: 30_000, // the Report stream sending no text: the Run fails with `agent_timeout`
+} as const;
+
+// Rate limits are retried this many times, waiting longer each time and at
+// least as long as the service asked, before the Run fails (ADR 0012).
+export const MAX_RATE_LIMIT_RETRIES = 3;
+export const RATE_LIMIT_BACKOFF_MS = 2_000; // doubled for each retry: 2s, 4s, 8s
+
+// A Run that has this many failed Steps in a row stops with `repeated_step_failures`.
+export const MAX_FAILED_STEPS_IN_A_ROW = 3;
+
 // How long a Step may run before the panel says it is taking longer than usual.
 export const SLOW_STEP_MS = 20_000;
 

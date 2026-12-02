@@ -55,6 +55,8 @@ export function fakeWeb(
 
 // Time only moves when someone sleeps: `sleep` moves it forward and resolves
 // at once, so delays cost nothing in tests and timestamps stay deterministic.
+// Its timers never expire: work waited on is never too slow. A test of a
+// timeout uses `manualClock`.
 export function testClock(start = 1_000): Clock {
   let now = start;
   return {
@@ -62,17 +64,34 @@ export function testClock(start = 1_000): Clock {
     async sleep(ms) {
       now += ms;
     },
+    startTimer: () => ({ expired: new Promise<void>(() => {}), cancel: () => {} }),
   };
 }
 
-// Time only moves when the test calls `advance`; sleeps resolve once their time
-// has come. For code that waits alongside other work, such as a delayed save.
+// Time only moves when the test calls `advance`; sleeps and timers end once
+// their time has come. For code that waits alongside other work, such as a delayed save.
 export function manualClock(start = 0) {
   let now = start;
   const timers: Array<{ due: number; resolve: () => void }> = [];
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => timers.push({ due: now + ms, resolve }));
   const clock: Clock = {
     now: () => now,
-    sleep: (ms) => new Promise<void>((resolve) => timers.push({ due: now + ms, resolve })),
+    sleep,
+    startTimer(ms) {
+      let timer: { due: number; resolve: () => void } | undefined;
+      const expired = new Promise<void>((resolve) => {
+        timer = { due: now + ms, resolve };
+        timers.push(timer);
+      });
+      return {
+        expired,
+        cancel() {
+          const index = timer ? timers.indexOf(timer) : -1;
+          if (index >= 0) timers.splice(index, 1);
+        },
+      };
+    },
   };
   const advance = (ms: number) => {
     now += ms;

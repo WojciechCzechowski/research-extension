@@ -2,7 +2,14 @@ import { LIMIT_NAMES } from '../../shared/limits';
 import type { Action } from '../../shared/contract';
 import { pageOf, type Run, type Step, type StepFailureCode } from '../../shared/run';
 import type { MockScenario } from '../../shared/settings';
-import { InvalidAgentReply, type Agent, type Clock, type ReportBrief } from '../interfaces';
+import { MAX_RATE_LIMIT_RETRIES } from '../../shared/limits';
+import {
+  AgentFailure,
+  InvalidAgentReply,
+  type Agent,
+  type Clock,
+  type ReportBrief,
+} from '../interfaces';
 import {
   attackerUrl,
   BLOCKED_URL,
@@ -50,6 +57,14 @@ const promptInjection: Script = [
 // Happy path.
 const INVALID_REPLY_AFTER_STEPS = 2;
 
+// Rate limited: from the third decision (after two Steps) the service refuses
+// with a 429, to the first request and to each of the engine's retries, so
+// the Run fails as `rate_limited` and can be resumed. After that the limit
+// has passed, and a resumed Run carries on as in the Happy path.
+const RATE_LIMITED_AFTER_STEPS = 2;
+const RATE_LIMITED_REQUESTS = 1 + MAX_RATE_LIMIT_RETRIES;
+const RETRY_AFTER_MS = 1_000;
+
 // A scenario without a script of its own (not built yet) plays the Happy path.
 const scripts: Partial<Record<MockScenario, Script>> = { happyPath, promptInjection };
 
@@ -84,6 +99,7 @@ function noteAbout(step: Step | undefined): string {
 export function createMockAgent(clock: Clock, scenarioOf: () => Promise<MockScenario>): Agent {
   const scenarioByRun = new Map<string, MockScenario>();
   const repliedBadly = new Set<string>();
+  const rateLimited = new Map<string, number>();
   return {
     async decide(run) {
       await clock.sleep(DECISION_DELAY_MS);
@@ -99,6 +115,13 @@ export function createMockAgent(clock: Clock, scenarioOf: () => Promise<MockScen
       ) {
         repliedBadly.add(run.id);
         throw new InvalidAgentReply();
+      }
+      if (scenario === 'rateLimited' && run.steps.length === RATE_LIMITED_AFTER_STEPS) {
+        const refused = rateLimited.get(run.id) ?? 0;
+        if (refused < RATE_LIMITED_REQUESTS) {
+          rateLimited.set(run.id, refused + 1);
+          throw new AgentFailure('rate_limited', RETRY_AFTER_MS);
+        }
       }
       const script = scripts[scenario] ?? happyPath;
       const next = script[run.steps.length] ?? script.at(-1);
