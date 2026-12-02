@@ -63,7 +63,7 @@ It starts in **Mock mode**: a scripted Agent in a fake web, with no key and no n
 | Invalid reply | The Agent replies with text instead of an Action. It is asked again once and recovers. |
 | Rate limited | The model's service keeps answering with rate-limit errors. After 3 retries the Run fails as retryable and offers **Resume**. |
 
-**Own-key mode:** in Settings, choose **Own key**, paste an Anthropic API key and save it. The key is kept in session storage and forgotten when the browser closes, unless you tick **Remember key on this device**. You can choose the model (Opus 5.5 by default, Sonnet 5.5 or Haiku 5.5) and the limits for a Run (20 Steps, 8 pages and 10 minutes by default). Searches go to DuckDuckGo and pages are fetched from your browser.
+**Own-key mode:** in Settings, choose **Own key**, paste an Anthropic API key and save it. The key is kept in session storage and forgotten when the browser closes, unless you tick **Remember key on this device**. You can choose the model (Opus 5.5 by default, Sonnet 5.5 or Haiku 5.5) and the limits for a Run (20 Steps, 8 pages and 10 minutes by default). Searches open DuckDuckGo's results page in a background tab, and pages are fetched from your browser.
 
 **Supported browsers:** Chrome is the reference runtime. Opera Neon has the side panel API switched off, so the same panel opens in a tab instead; loading it there shows the warning "Permission 'sidePanel' is unknown", which is harmless. Other Chromium-based browsers are untested.
 
@@ -75,13 +75,14 @@ A research agent does not have to live in a browser. Being an extension gives it
 
 - **No server.** Runs, the model key and the loop stay on the user's machine. There is nothing to host, no account, and nothing leaves the browser except the model calls and the page requests.
 - **Pages fetched from the user's own browser and connection.** Sites block these requests less than they block cloud scrapers.
-- **Real rendering when it is needed.** When a fetched page has almost no text (a client-rendered app), it is rendered in a background tab, inside a collapsed "Research" tab group that is removed when the Run ends.
+- **Searching the way a person does.** Each search opens DuckDuckGo's results page in a background tab and reads it, because DuckDuckGo turns away the same request made without a browser ([ADR 0014](docs/adr/0014-search-in-a-tab.md)).
+- **Real rendering when it is needed.** When a fetched page has almost no text (a client-rendered app), it is rendered in a background tab. Search tabs and these tabs sit in a collapsed "Research" tab group that is removed when the Run ends.
 - **Working beside the user's tabs.** The side panel stays open while they browse; the agent's own browsing never takes over their tabs.
 
 **What is deliberately left out:**
 
 - **The current page as context** ("research this page"). Useful, but it sends what the user is looking at to a model, so it needs its own privacy design first.
-- **The user's logged-in access.** Pages are fetched without cookies, and **Excluded domains** (mail, banking, account pages) never get a rendered tab. Logged-in research is the strongest reason to be in a browser, and also the riskiest.
+- **The user's logged-in access.** Pages are fetched without cookies, and **Excluded domains** (mail, banking, account pages) never get a rendered tab. The search tab is the one exception: it is an ordinary tab on DuckDuckGo, so it carries the user's DuckDuckGo cookies (settings such as region; DuckDuckGo has no account), and searches appear in the browser's history. Logged-in research is the strongest reason to be in a browser, and also the riskiest.
 - **Actions with side effects** (clicking, filling in forms). Every Action today only reads, which is what keeps the safety model ([ADR 0003](docs/adr/0003-contain-data-flow-not-approve-actions.md)) and crash recovery ([ADR 0006](docs/adr/0006-write-ahead-steps-and-rerun-on-recovery.md)) simple.
 
 ## How it is split
@@ -121,7 +122,7 @@ flowchart TB
 - **The Run engine** in the service worker runs the loop, owns the lifecycle and is the only writer of Runs. It depends on five interfaces: Agent, Web, Store, Clock and Network. Mock mode and the tests supply fakes for all five ([`src/background/interfaces.ts`](src/background/interfaces.ts)).
 - **The Agent** has two jobs: decide the next Action from a Run, and write the Report as a stream of text. `MockAgent` plays the scenarios; `BYOKAgent` calls the model through the official SDK ([ADR 0009](docs/adr/0009-zod-contract-and-official-sdk.md)). The Agent interface is the seam for moving the loop to a server later.
 - **The Store is the single source of truth** ([ADR 0007](docs/adr/0007-storage-as-single-source-of-truth.md)). The side panel and the full-report page are views of it: they read the Run and update from `chrome.storage.onChanged`, and send commands one way. Closing and reopening the panel loses nothing, because there is no connection to lose.
-- **Pages are fetched first and rendered in a tab only as a fallback** ([ADR 0002](docs/adr/0002-fetch-first-tab-fallback.md)). Parsing happens in an offscreen document; there is no content script.
+- **The Web reads search results in a tab and pages by fetching.** A search opens DuckDuckGo's results page in an inactive tab and reads its rendered HTML ([ADR 0014](docs/adr/0014-search-in-a-tab.md)). Pages are fetched first and rendered in a tab only as a fallback ([ADR 0002](docs/adr/0002-fetch-first-tab-fallback.md)). Parsing happens in an offscreen document; the tabs get one injected function each, and there is no content script.
 
 ## The Action contract
 
@@ -216,7 +217,7 @@ Failures are split by what they affect ([ADR 0012](docs/adr/0012-timeouts-single
 | `connection_error` | `refused` (the model declined to answer) |
 | `repeated_step_failures` (3 failed Steps in a row) | `request_rejected` (for example a model the key can't use) |
 
-- **Every operation has a timeout:** a decision 60 s, a search 10 s, a page fetch 10 s, a tab fallback 15 s, and the Report stream fails after 30 s with no text and no progress from the model's hidden thinking.
+- **Every operation has a timeout:** a decision 60 s, a search 20 s (its tab 15 s), a page fetch 10 s, a tab fallback 15 s, and the Report stream fails after 30 s with no text and no progress from the model's hidden thinking.
 - **The loop alone retries.** The SDK runs with `maxRetries: 0`, so every retry is a saved, visible wait ("Retrying in 4 s (retry 2 of 3)") that survives a service-worker restart, not a hidden attempt inside the SDK.
 - **A circuit breaker** stops the Run after 3 failed Steps in a row, rather than spending model calls on a dead network.
 - **Offline is not a failure.** When the browser goes offline, the Run is `paused` and continues on its own once the browser is back online.
@@ -238,7 +239,7 @@ The target is WCAG 2.2 AA. The interesting part is live updates ([ADR 0011](docs
 - **Client-side state.** Everything lives in `chrome.storage.local`. It is simple to inspect and recover, and nothing needs hosting, but Runs don't sync across devices.
 - **Bring your own key.** The model is called from the browser with the user's key (`dangerouslyAllowBrowser`), which is acceptable only because it is their key. A product would keep the key on its server.
 - **The mock adapter.** Mock mode is a complete fake world: a scripted Agent, mock search and fixture pages bundled with the extension. It lets anyone see the design without a key, and makes the tests deterministic. The cost is a second Agent and Web to keep in step with the real ones.
-- **Search is the weakest link.** It reads DuckDuckGo's HTML results page: free and keyless, but unofficial, and it can break or rate-limit without warning. There is deliberately no fallback provider; when search is unavailable, the Agent is told and either finishes with what it has or the Run fails as retryable.
+- **Search is the weakest link.** It reads DuckDuckGo's HTML results page in a tab: free and keyless, but unofficial, and it can break, rate-limit or show a bot check without warning. A bot check fails the Step; nothing tries to get past it. There is deliberately no fallback provider; when search is unavailable, the Agent is told and either finishes with what it has or the Run fails as retryable.
 
 ## Shortcuts taken
 
@@ -246,7 +247,7 @@ This is a prototype, and speed of delivery came first. These limits are delibera
 
 - **One research at a time.** Only one Run can be active. **New research** is offered only once it has ended, and there is no queue. Running several in parallel would multiply model cost, rate-limit errors and UI complexity, so it was left out ([ADR 0008](docs/adr/0008-run-lifecycle.md)).
 - **A tab instead of a side panel where there is none.** Browsers without `chrome.sidePanel` (Opera Neon) get the panel page in an ordinary tab, not in Opera's own sidebar (`sidebar_action`). It works the same, but it is not docked beside the page being read.
-- **One search provider, no fallback.** DuckDuckGo's HTML results page, unofficial and unpaid (see [Trade-offs](#trade-offs)).
+- **One search provider, no fallback.** DuckDuckGo's HTML results page, unofficial and unpaid, read in a background tab because DuckDuckGo bot-checks requests made without one (see [Trade-offs](#trade-offs) and [ADR 0014](docs/adr/0014-search-in-a-tab.md)). A second engine is added only if searches still hit bot checks.
 - **No migration of saved Runs.** When the Run format changed, Runs saved by earlier builds were listed as damaged instead of being converted ([ADR 0013](docs/adr/0013-report-shown-only-when-complete.md)).
 - **A Run cancelled after "Write report now" reads "Research cancelled".** A cancelled Run keeps no record of the phase it was in, so the Step list cannot tell that its Report was being written.
 - **The saved PDF has not been checked with a PDF accessibility checker.** The print stylesheet is built for it, but the manual check was not done.
@@ -271,6 +272,7 @@ Each significant decision is recorded in [docs/adr/](docs/adr/) with the options
 | [0011](docs/adr/0011-quiet-live-updates.md) | Live progress is announced sparingly, and focus is never moved for the user. |
 | [0012](docs/adr/0012-timeouts-single-retry-owner-circuit-breaker.md) | Every operation has a timeout, the loop alone owns retries, and repeated failures stop the Run. |
 | [0013](docs/adr/0013-report-shown-only-when-complete.md) | The Report is streamed from the model but shown only when it is complete. |
+| [0014](docs/adr/0014-search-in-a-tab.md) | Searches open the results page in a tab, the way a person searches, and that tab carries the user's DuckDuckGo cookies. |
 
 ## How I built this
 

@@ -16,7 +16,9 @@ export const FALLBACK_REPORT_LANGUAGE = 'en';
 // How long each operation may take before it fails (ADR 0012).
 export const TIMEOUTS = {
   decisionMs: 60_000, // the Agent choosing an Action: the Run fails with `agent_timeout`
-  searchMs: 10_000, // a search: the Step fails with `search_unavailable`
+  // A search: opening the results page in a tab (at most `tabMs`) and reading it,
+  // with a margin for the tab opening. The Step fails with `search_unavailable`.
+  searchMs: 20_000,
   pageMs: 10_000, // fetching a page: the request is cancelled and the Step fails with `page_timeout`
   tabMs: 15_000, // rendering a page in a tab (ticket 16): the Step fails with `page_timeout`
   reportSilenceMs: 30_000, // the Report stream sending no text or thinking progress: the Run fails with `agent_timeout`

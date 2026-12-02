@@ -11,10 +11,12 @@ export interface HtmlParser {
 }
 
 // Renders a page in a real tab and reads its live DOM (ticket 16). Rejects with
-// a `WebFailure`; undefined when the rendered page has no text either. It
-// refuses Excluded domains itself.
+// a `WebFailure`. It refuses Excluded domains itself.
 export interface TabRenderer {
+  // The page's readable text; undefined when the rendered page has no text either.
   render(url: string): Promise<Page | undefined>;
+  // The rendered page's whole HTML, for a page the parser reads (ticket 32).
+  renderHtml(url: string): Promise<string>;
 }
 
 export const SEARCH_URL = 'https://html.duckduckgo.com/html/';
@@ -23,25 +25,24 @@ const MAX_RESULTS = 10;
 const isAbort = (error: unknown) =>
   error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError');
 
-// The timeouts here only cancel the request: the engine owns the Step's
-// timeout and its failure (ADR 0012).
-// The real Web: DuckDuckGo's HTML results and fetched pages. Neither request
-// carries the user's cookies (ADR 0003). There is no fallback search provider.
+// The real Web. A search opens DuckDuckGo's HTML results in a tab, the way a
+// person searches, because DuckDuckGo answers a cookie-less fetch with a bot
+// check; that tab carries the user's DuckDuckGo cookies (ADR 0014). Pages are
+// fetched without the user's cookies (ADR 0003) and rendered in a tab only as
+// a fallback (ADR 0002). There is no fallback search provider.
+// The timeouts here only cancel the work: the engine owns the Step's timeout
+// and its failure (ADR 0012).
 export function createRealWeb(
   parser: HtmlParser,
+  tabs: TabRenderer,
   fetchImpl: typeof fetch = (input, init) => fetch(input, init),
-  tabs?: TabRenderer,
 ): Web {
   return {
     async search(query) {
       try {
-        const response = await fetchImpl(`${SEARCH_URL}?${new URLSearchParams({ q: query })}`, {
-          credentials: 'omit',
-          signal: AbortSignal.timeout(TIMEOUTS.searchMs),
-        });
-        // DuckDuckGo answers a bot check with 202 and a page without results.
-        if (response.status !== 200) throw new Error(`Search answered ${response.status}`);
-        const { results, challenged } = await parser.parseSearch(await response.text());
+        const html = await tabs.renderHtml(`${SEARCH_URL}?${new URLSearchParams({ q: query })}`);
+        const { results, challenged } = await parser.parseSearch(html);
+        // A bot check fails the Step; nothing tries to get past it.
         if (challenged) throw new Error('Search answered with a bot check');
         return results.slice(0, MAX_RESULTS);
       } catch {
@@ -78,12 +79,10 @@ export function createRealWeb(
       // The short page is still the best answer if the tab does no better.
       let rendered: Page | undefined;
       let tabFailure: unknown;
-      if (tabs) {
-        try {
-          rendered = await tabs.render(finalUrl);
-        } catch (error) {
-          tabFailure = error;
-        }
+      try {
+        rendered = await tabs.render(finalUrl);
+      } catch (error) {
+        tabFailure = error;
       }
       const best = rendered && rendered.text.length > (page?.text.length ?? 0) ? rendered : page;
       if (best) return best;

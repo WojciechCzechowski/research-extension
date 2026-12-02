@@ -52,7 +52,8 @@ async function chosenAgent(): Promise<RunAgent> {
 
 // The real web in own-key mode, the fake one otherwise; chosen at each call.
 const mockWeb = createMockWeb(systemClock);
-// Pages the fetch could not read are rendered in a tab, never on an Excluded domain (ticket 16).
+// Searches, and pages the fetch could not read, are rendered in a tab, never on
+// an Excluded domain (tickets 16 and 32).
 const tabFallback = createTabFallback(
   {
     tabs: chrome.tabs,
@@ -63,7 +64,7 @@ const tabFallback = createTabFallback(
   systemClock,
   async () => excludedDomainsOf((await chrome.storage.local.get(EXCLUDED_DOMAINS_KEY))[EXCLUDED_DOMAINS_KEY]),
 );
-const realWeb = createRealWeb(offscreenParser, undefined, tabFallback);
+const realWeb = createRealWeb(offscreenParser, tabFallback);
 async function chosenWeb(): Promise<Web> {
   return modeOf((await chrome.storage.local.get(MODE_KEY))[MODE_KEY]) === 'ownKey' ? realWeb : mockWeb;
 }
