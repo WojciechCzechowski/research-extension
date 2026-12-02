@@ -4,11 +4,11 @@
 
 **Blocked by:** 03 (Full Run lifecycle)
 
-**Status:** done (manual check pending)
+**Status:** done
 
 - [x] Each Step is saved as `pending` before its Action runs, then updated with its result or failure
 - [x] On service-worker start, `pending` Steps are run again; an interrupted report-writing step starts over
 - [x] While a Run is active, a recurring alarm (~30s) wakes the service worker to continue it
 - [x] On browser start, active Runs become `interrupted`; the panel shows a Resume button; the `resume` command continues from the recorded phase
 - [x] Seam 1 tests: a second engine on the same Store continues a Run (including re-running a `pending` Step and restarting an interrupted report); browser start → `interrupted` → Resume
-- [ ] Manual check: stop the service worker during a mock Run in `chrome://extensions` and see it continue
+- [x] Manual check: stop the service worker during a mock Run in `chrome://extensions` and see it continue

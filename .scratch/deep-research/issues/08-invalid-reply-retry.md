@@ -4,9 +4,9 @@
 
 **Blocked by:** 07 (Discovered URL check, scenario picker)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A reply with no tool call or failing zod validation is retried once
-- [ ] A second failure moves the Run to `failed` with `invalid_agent_reply`, `retryable: false`
-- [ ] The Invalid reply scenario is selectable and recovers after one retry
-- [ ] Seam 1 tests: recovery after one bad reply; failure after two
+- [x] A reply with no tool call or failing zod validation is retried once
+- [x] A second failure moves the Run to `failed` with `invalid_agent_reply`, `retryable: false`
+- [x] The Invalid reply scenario is selectable and recovers after one retry
+- [x] Seam 1 tests: recovery after one bad reply; failure after two
