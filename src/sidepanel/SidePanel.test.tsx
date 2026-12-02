@@ -179,7 +179,12 @@ describe('SidePanel', () => {
       await finishedRun(storage);
       render(<SidePanel />);
 
-      fireEvent.click(await screen.findByRole('button', { name: 'New research' }));
+      const newResearch = await screen.findByRole('button', { name: 'New research' });
+      // Beside the Run's other actions, where its controls were while it ran.
+      expect(newResearch.parentElement).toBe(
+        screen.getByRole('link', { name: /Open full report/ }).parentElement,
+      );
+      fireEvent.click(newResearch);
 
       const field = screen.getByRole('textbox', { name: 'Research question' });
       expect(document.activeElement).toBe(field);
