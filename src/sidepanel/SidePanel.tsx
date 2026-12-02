@@ -157,8 +157,8 @@ function ResumeControl({ run }: { run: Run }) {
     <div>
       {run.status === 'interrupted' && (
         <p>
-          The browser closed while this Run was in progress. Resume to continue from where it
-          stopped.
+          This Run stopped when the browser or the extension restarted. Resume to continue from
+          where it stopped.
         </p>
       )}
       <button type="button" onClick={() => sendCommand({ type: 'resume', runId: run.id })}>

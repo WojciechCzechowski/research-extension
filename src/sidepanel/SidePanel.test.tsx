@@ -380,7 +380,7 @@ describe('SidePanel', () => {
       });
       render(<SidePanel />);
 
-      expect(await screen.findByText(/browser closed while this Run was in progress/)).toBeTruthy();
+      expect(await screen.findByText(/stopped when the browser or the extension restarted/)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
 
       expect(sentMessages).toEqual([{ type: 'resume', runId: 'r1' }]);

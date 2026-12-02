@@ -2,7 +2,7 @@ import { parseCommand } from '../shared/commands';
 import { MOCK_SCENARIO_KEY, mockScenarioOf, type MockScenario } from '../shared/settings';
 import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
-import { KEEP_ALIVE_ALARM, keepAliveWhileActive, startKeepAlive } from './keepAlive';
+import { createKeepAlive, KEEP_ALIVE_ALARM } from './keepAlive';
 import { createMockAgent } from './mock/mockAgent';
 import { createMockWeb } from './mock/mockWeb';
 import { recoverOnStart } from './recovery';
@@ -34,16 +34,19 @@ chrome.runtime.onInstalled.addListener(() => {
 
 const logError = (what: string) => (error: unknown) => console.error(what, error);
 
-// Keeps the keep-alive alarm only while a Run is active.
-const syncKeepAlive = () =>
-  keepAliveWhileActive(chrome.alarms, store).catch(logError('Could not update the keep-alive alarm'));
+// The alarm is kept while this engine is working on a Run (it may not be
+// saved yet) or a Run is active in storage.
+const keepAlive = createKeepAlive(
+  chrome.alarms,
+  async () => engine.isWorking() || (await store.getActiveRun()) !== undefined,
+);
 
 // Each time the service worker starts: interrupt the active Run after a
 // browser restart, or carry on with it (ADR 0006). Commands and alarms wait
 // for this, so they never act on a Run that is about to be interrupted.
 const recovered = recoverOnStart(engine, chrome.storage.session)
   .catch(logError('Could not recover the active Run'))
-  .then(syncKeepAlive);
+  .then(keepAlive.update);
 
 // Listeners must be registered synchronously at the top level so Chrome
 // delivers messages and alarms that wake a stopped service worker.
@@ -51,12 +54,13 @@ chrome.runtime.onMessage.addListener((message: unknown) => {
   const command = parseCommand(message);
   if (!command) return;
   void recovered.then(async () => {
-    if (command.type === 'start' || command.type === 'resume')
-      await startKeepAlive(chrome.alarms).catch(logError('Could not start the keep-alive alarm'));
-    await handleCommand(command, engine).catch((error: unknown) =>
+    const handled = handleCommand(command, engine).catch((error: unknown) =>
       console.error('Command failed', command, error),
     );
-    await syncKeepAlive();
+    // Asked once the engine has taken the command, so a Run it is starting counts.
+    void keepAlive.update();
+    await handled;
+    await keepAlive.update();
   });
   // No sendResponse: commands are one-way.
 });
@@ -66,8 +70,9 @@ chrome.runtime.onMessage.addListener((message: unknown) => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== KEEP_ALIVE_ALARM) return;
   void recovered.then(async () => {
-    await syncKeepAlive();
-    await engine.continueActiveRun().catch(logError('Could not continue the Run'));
-    await syncKeepAlive();
+    const continued = engine.continueActiveRun().catch(logError('Could not continue the Run'));
+    void keepAlive.update();
+    await continued;
+    await keepAlive.update();
   });
 });

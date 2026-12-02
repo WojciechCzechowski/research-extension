@@ -3,6 +3,8 @@ import type { StorageArea } from './store';
 
 // Set in `chrome.storage.session`, which the browser empties when it restarts,
 // so a service worker can tell a browser restart from being stopped and woken.
+// It is also emptied when the extension is reloaded or updated; a Run caught
+// by that is interrupted too, so it still never continues without the user.
 export const SERVICE_WORKER_STARTED_KEY = 'serviceWorkerStarted';
 
 // What the service worker does with the active Run each time it starts

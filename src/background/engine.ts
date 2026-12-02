@@ -330,6 +330,11 @@ export function createRunEngine({
   }
 
   return {
+    // Whether this engine is starting, resuming or carrying out a Run.
+    isWorking(): boolean {
+      return starting || inFlight !== undefined;
+    },
+
     // Starts a Run and carries it through to its Report. Resolves with the
     // Run's id once the Run has finished. Rejects if another Run is active.
     async startRun(question: string): Promise<string> {
