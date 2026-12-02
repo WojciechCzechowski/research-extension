@@ -1,4 +1,5 @@
 import type { LimitKind, RunAgent } from './run';
+import type { Model } from './settings';
 
 // The limits a Run works within. These are the defaults; the user can change them in the settings.
 export const DEFAULT_LIMITS = {
@@ -57,7 +58,7 @@ export const SLOW_WRITING_MS = {
   'claude-haiku-5-5': 45_000,
   'claude-sonnet-5-5': 90_000,
   'claude-opus-5-5': 150_000,
-} as const;
+} as const satisfies Record<'mock' | Model, number>;
 
 export function slowWritingMs(agent: RunAgent): number {
   return agent.mode === 'mock' ? SLOW_WRITING_MS.mock : SLOW_WRITING_MS[agent.model];

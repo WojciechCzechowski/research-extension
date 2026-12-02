@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RUN_SCHEMA_VERSION, type Run, type RunError, type StoppedIn } from '../shared/run';
 import { type RunEvent, transition } from './lifecycle';
+import { TEST_AGENT } from '../test/testAgent';
 
 // One row per transition in SPEC.md's lifecycle table, then the rejected ones.
 
@@ -9,7 +10,7 @@ const base = {
   id: 'r1',
   question: 'q',
   createdAt: 0,
-  agent: { mode: 'mock' as const, scenario: 'happyPath' as const },
+  agent: TEST_AGENT,
   steps: [],
 };
 // Writing first started at 10; it starts again at 20 when the Run goes back to it.

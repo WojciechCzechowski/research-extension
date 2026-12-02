@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { Action } from '../shared/contract';
 import { RUN_SCHEMA_VERSION, type Run } from '../shared/run';
 import { createMemoryStorageArea } from '../test/memoryStorageArea';
-import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock, toggleableNetwork } from '../test/fakes';
+import {
+  fakeWeb,
+  inMemoryStore,
+  onlineNetwork,
+  recordingStore,
+  reportsSavedBeforeDone,
+  scriptedAgent,
+  testClock,
+  toggleableNetwork,
+} from '../test/fakes';
 import { createRunEngine } from './engine';
 import type { Agent, Store, Web } from './interfaces';
 import { recoverOnStart } from './recovery';
@@ -26,8 +35,8 @@ const never = () => new Promise<never>(() => {});
 // stops while the Step is being carried out.
 const webStoppingOnPage: Web = { search: web.search, readPage: never };
 
-function engineOn(store: Store, agent: Agent, engineWeb: Web = web) {
-  return createRunEngine({ agent, web: engineWeb, store, clock: testClock(), network: onlineNetwork });
+function engineOn(store: Store, agent: Agent, engineWeb: Web = web, clock = testClock()) {
+  return createRunEngine({ agent, web: engineWeb, store, clock, network: onlineNetwork });
 }
 
 // Lets the first engine's pending work reach the Store.
@@ -39,12 +48,12 @@ async function settle() {
 // Starts a Run on a first engine that then stops at the point the Agent or
 // Web given to it hangs, and gives back the Store it left behind.
 async function runStoppedPartWay(agent: Agent, engineWeb: Web = web) {
-  const store = inMemoryStore();
+  const { store, saved } = recordingStore();
   void engineOn(store, agent, engineWeb).startRun(QUESTION);
   await settle();
   const run = await store.getActiveRun();
   if (!run) throw new Error('The first engine saved no active Run');
-  return { store, run };
+  return { store, saved, run };
 }
 
 // An Agent whose Report stream sends one chunk and then never another.
@@ -80,16 +89,18 @@ describe('Recovery after the service worker stops', () => {
   });
 
   it('starts an interrupted Report over instead of adding to it', async () => {
-    const { store, run } = await runStoppedPartWay(agentStoppingInReport([search, finish]));
-    // The text that had arrived when it stopped was never saved (ADR 0013).
-    expect(run.status).toBe('writing');
-    expect(run).not.toHaveProperty('report');
+    const { store, saved, run } = await runStoppedPartWay(agentStoppingInReport([search, finish]));
+    expect(run).toMatchObject({ status: 'writing', writingStartedAt: 1_000 });
 
     const second = scriptedAgent([], REPORT);
-    await engineOn(store, second.agent).continueActiveRun();
+    await engineOn(store, second.agent, web, testClock(60_000)).continueActiveRun();
 
     const recovered = await store.getRun(run.id);
     expect(recovered).toMatchObject({ status: 'done', report: REPORT.join('') });
+    // Writing started again, and the text that had arrived when it stopped
+    // was never saved (ADR 0013).
+    expect(saved.findLast((run) => run.status === 'writing')).toMatchObject({ writingStartedAt: 60_000 });
+    expect(reportsSavedBeforeDone(saved)).toEqual([]);
     expect(stepSummary(recovered)).toEqual(['search:done', 'finish:done']);
     expect(second.seenBriefs).toHaveLength(1);
   });

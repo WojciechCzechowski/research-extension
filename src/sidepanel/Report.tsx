@@ -39,7 +39,7 @@ function useLinkIds() {
 }
 type LinkIds = ReturnType<typeof useLinkIds>;
 
-export function writingText(sources: number): string {
+function writingText(sources: number): string {
   if (sources === 0) return 'Writing report…';
   return `Writing report from ${sources} ${sources === 1 ? 'source' : 'sources'}…`;
 }

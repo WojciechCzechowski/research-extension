@@ -136,14 +136,22 @@ describe('Run engine: rate limits', () => {
       },
     };
     const { store, saved } = recordingStore();
-    const { engine } = engineWith(agent, { store });
+    const { engine } = engineWith(agent, { store, clock: testClock(0) });
 
     const run = await store.getRun(await engine.startRun(QUESTION));
 
     expect(run).toMatchObject({ status: 'done', report: REPORT.join('') });
-    // Once text arrives the wait is over, and the panel is told so.
+    // Writing starts again after the 2s wait, and once text arrives the wait
+    // is over, and the panel is told so.
     const writing = saved.filter((run) => run.status === 'writing');
-    expect(writing.map((run) => 'retry' in run && run.retry !== undefined)).toEqual([false, true, false]);
+    expect(
+      writing.map((run) => ({ retry: 'retry' in run && run.retry !== undefined, startedAt: run.writingStartedAt })),
+    ).toEqual([
+      { retry: false, startedAt: 0 },
+      { retry: true, startedAt: 0 },
+      { retry: true, startedAt: 2_000 },
+      { retry: false, startedAt: 2_000 },
+    ]);
     expect(reportsSavedBeforeDone(saved)).toEqual([]);
   });
 

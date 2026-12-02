@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../shared/contract';
 import { TIMEOUTS } from '../shared/limits';
-import { fakeWeb, inMemoryStore, manualClock, scriptedAgent, testClock, toggleableNetwork } from '../test/fakes';
+import {
+  fakeWeb,
+  inMemoryStore,
+  manualClock,
+  recordingStore,
+  reportsSavedBeforeDone,
+  scriptedAgent,
+  testClock,
+  toggleableNetwork,
+} from '../test/fakes';
 import { createRunEngine } from './engine';
 import { AgentFailure, WebFailure, type Agent, type Web } from './interfaces';
 
@@ -19,9 +28,9 @@ const web = fakeWeb({ tidal: [RESULT] }, { [RESULT.url]: PAGE });
 
 function setup(agent: Agent, engineWeb: Web = web) {
   const network = toggleableNetwork();
-  const store = inMemoryStore();
+  const { store, saved } = recordingStore();
   const engine = createRunEngine({ agent, web: engineWeb, store, clock: testClock(), network });
-  return { network, store, engine };
+  return { network, store, saved, engine };
 }
 
 describe('Offline and back online', () => {
@@ -53,7 +62,7 @@ describe('Offline and back online', () => {
 
   it('pauses a writing Run and writes the Report again from the start when back online', async () => {
     const { agent } = scriptedAgent([search, finish], REPORT);
-    const { network, store, engine } = setup({
+    const { network, store, saved, engine } = setup({
       decide: agent.decide,
       async *writeReport() {
         yield REPORT[0] ?? '';
@@ -68,8 +77,8 @@ describe('Offline and back online', () => {
       status: 'paused',
       stoppedIn: { phase: 'writing', language: 'en' },
     });
-    // The text that had arrived is dropped, not saved.
-    expect(await store.getRun(id)).not.toHaveProperty('report');
+    // The text that had arrived is dropped, never saved.
+    expect(reportsSavedBeforeDone(saved)).toEqual([]);
 
     // The alarm fires while still offline: nothing changes.
     await engine.continueActiveRun();

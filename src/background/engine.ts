@@ -21,6 +21,7 @@ import {
   type StepFailureCode,
   type StepResult,
 } from '../shared/run';
+import { DEFAULT_MOCK_SCENARIO } from '../shared/settings';
 import { isDiscoveredUrl } from './discoveredUrls';
 import {
   AgentFailure,
@@ -57,10 +58,10 @@ function failedStepsAtEnd(run: Run): number {
   return count;
 }
 
-function withoutRetry(run: Run): Run {
+function withoutRetry<R extends Run>(run: R): R {
   if (!('retry' in run) || !run.retry) return run;
   const { retry: _, ...rest } = run;
-  return rest;
+  return rest as R;
 }
 
 export type RunEngineDeps = {
@@ -76,7 +77,7 @@ export type RunEngineDeps = {
   chosenAgent?: () => Promise<RunAgent>;
 };
 
-const DEFAULT_AGENT: RunAgent = { mode: 'mock', scenario: 'happyPath' };
+const DEFAULT_AGENT: RunAgent = { mode: 'mock', scenario: DEFAULT_MOCK_SCENARIO };
 
 // Runs the agent loop and is the only writer of Runs (ADR 0001, ADR 0007).
 // It asks the Agent for one Action at a time, carries it out, saves the Step,
@@ -376,8 +377,14 @@ export function createRunEngine({
   async function streamReport(run: Run, control: InFlight): Promise<Run> {
     if (run.status !== 'writing')
       throw new Error(`Cannot write the Report while the Run is ${run.status}`);
+    // A Report interrupted part way is written again from the start (ADR 0006),
+    // after a restart or a rate limit too, so the time the panel counts from
+    // starts again with it (ADR 0013).
     let writing: WorkingRun = run;
-    // A Report interrupted part way is written again from the start (ADR 0006).
+    if (run.writingStartedAt !== clock.now()) {
+      writing = { ...run, writingStartedAt: clock.now() };
+      await store.saveRun(writing);
+    }
     let report = '';
 
     const goOffline = (from: WorkingRun) => transitionOrThrow(from, { type: 'goOffline' });
@@ -419,7 +426,7 @@ export function createRunEngine({
       // Text is arriving, so the retry the Run waited for is over; saved once,
       // so the panel stops showing the wait.
       if (writing.retry) {
-        writing = withoutRetry(writing) as WorkingRun;
+        writing = withoutRetry(writing);
         await store.saveRun(writing);
       }
       report += next.value;

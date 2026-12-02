@@ -8,3 +8,5 @@ The step list is a `role="log"` that doesn't announce itself, and the streaming 
 
 - **Make the step list and the Report live regions.** The obvious approach, and the one a future change is most likely to "fix" this back to. It reads out long **Notes** and the **Report** word by word as they arrive.
 - **Move focus to the Report when it's ready.** Helpful only if the user is waiting idly; otherwise it takes them away from what they were doing.
+
+Since ADR 0013 the Report is no longer streamed into the panel: the Report region holds one line while it is written, and the whole Report appears once it is done.
