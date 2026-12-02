@@ -1,4 +1,4 @@
-# Spec: Deep Research browser extension
+# Spec: Claude Research browser extension
 
 Vocabulary follows [GLOSSARY.md](GLOSSARY.md). The reasons behind the decisions are in [docs/adr/](docs/adr/). This spec says *what* to build and refers to the ADRs for *why*.
 

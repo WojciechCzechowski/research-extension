@@ -1,4 +1,4 @@
-# Deep Research
+# Claude Research
 
 A browser extension that answers a research question by browsing the web on the user's behalf, step by step, and writing a report with cited sources.
 

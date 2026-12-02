@@ -1,4 +1,4 @@
-# Deep Research browser extension
+# Claude Research browser extension
 
 A Manifest V3 extension that researches a question on the web and writes a cited report. See [SPEC.md](SPEC.md) for what it does and [docs/adr/](docs/adr/) for why it is built this way.
 

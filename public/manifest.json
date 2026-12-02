@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Deep Research",
+  "name": "Claude Research",
   "description": "Researches a question on the web and writes a cited report.",
   "version": "0.0.1",
   "minimum_chrome_version": "116",
@@ -11,7 +11,7 @@
     "128": "icon-128.png"
   },
   "action": {
-    "default_title": "Open Deep Research",
+    "default_title": "Open Claude Research",
     "default_icon": {
       "16": "icon-16.png",
       "32": "icon-32.png"
@@ -23,7 +23,7 @@
         "default": "Alt+Shift+D",
         "mac": "Alt+Shift+D"
       },
-      "description": "Open Deep Research"
+      "description": "Open Claude Research"
     }
   },
   "side_panel": {

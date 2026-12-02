@@ -13,14 +13,14 @@ export function ReportPage({ runId }: { runId: string | null }) {
 
   // The tab, and the PDF's file name, are named after the question.
   useEffect(() => {
-    document.title = run ? `${run.question} – Deep Research` : 'Deep Research report';
+    document.title = run ? `${run.question} – Claude Research` : 'Claude Research report';
   }, [run]);
 
   return (
     <main>
       <h1 className="app-title">
         <Icon name="logo" />
-        Deep Research
+        Claude Research
       </h1>
       {run === undefined ? <NotFound /> : <RunReport run={run} />}
     </main>
