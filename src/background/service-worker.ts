@@ -26,8 +26,7 @@ async function chosenLimits() {
   return limitsOf((await chrome.storage.local.get(LIMITS_KEY))[LIMITS_KEY]);
 }
 
-const panel = createPanelPresence();
-chrome.runtime.onConnect.addListener(panel.connected);
+const panel = createPanelPresence(chrome.runtime);
 
 // A Run that ends while the panel is closed shows a notification; clicking it
 // opens the side panel (ticket 19).
@@ -46,12 +45,21 @@ const store = withFinishNotification(
   },
   panel,
 );
+// The window to open the panel in is tracked ahead of time, so the click can
+// open it at once and keep the user gesture.
+let focusedWindowId: number | undefined;
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) focusedWindowId = windowId;
+});
 chrome.notifications.onClicked.addListener((id) => {
   void chrome.notifications.clear(id);
-  chrome.windows
-    .getLastFocused()
-    .then((window) => chrome.sidePanel.open({ windowId: window.id as number }))
-    .catch((error: unknown) => console.error('Could not open the side panel', error));
+  const open = (windowId: number) => chrome.sidePanel.open({ windowId });
+  (focusedWindowId !== undefined
+    ? open(focusedWindowId)
+    : chrome.windows
+        .getLastFocused({ windowTypes: ['normal'] })
+        .then((window) => (window.id === undefined ? undefined : open(window.id)))
+  )?.catch((error: unknown) => console.error('Could not open the side panel', error));
 });
 
 // Mock mode is the only mode until own-key mode arrives (tickets 13–15).

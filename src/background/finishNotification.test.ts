@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  createPanelPresence,
-  PANEL_PORT_NAME,
-  withFinishNotification,
-  type Notifier,
-} from './finishNotification';
+import { createPanelPresence, withFinishNotification, type Notifier } from './finishNotification';
 import type { Run } from '../shared/run';
 import type { Store } from './interfaces';
 
@@ -15,8 +10,15 @@ function setup(open: boolean) {
   const shown: Array<{ id: string; title: string; message: string }> = [];
   const saved: Run[] = [];
   const notifier: Notifier = { show: (n) => shown.push(n) };
-  const store = { saveRun: async (r: Run) => void saved.push(r) } as unknown as Store;
-  return { shown, saved, store: withFinishNotification(store, notifier, { isOpen: () => open }) };
+  const store = {
+    saveRun: async (r: Run) => void saved.push(r),
+    getRun: async (id: string) => saved.findLast((r) => r.id === id),
+  } as unknown as Store;
+  return {
+    shown,
+    saved,
+    store: withFinishNotification(store, notifier, { isOpen: async () => open }),
+  };
 }
 
 describe('Finish notification', () => {
@@ -56,15 +58,24 @@ describe('Finish notification', () => {
     expect(shown).toHaveLength(1);
   });
 
-  it('tracks the panel through its connection', () => {
-    const presence = createPanelPresence();
-    let disconnect = () => {};
-    presence.connected({
-      name: PANEL_PORT_NAME,
-      onDisconnect: { addListener: (cb) => (disconnect = cb) },
+  it('notifies again when a failed Run is resumed and ends again', async () => {
+    const { shown, store } = setup(false);
+    await store.saveRun({
+      ...base,
+      status: 'failed',
+      stoppedIn: { phase: 'running' },
+      error: { code: 'rate_limited', retryable: true },
     });
-    expect(presence.isOpen()).toBe(true);
-    disconnect();
-    expect(presence.isOpen()).toBe(false);
+    await store.saveRun({ ...base, status: 'running' });
+    await store.saveRun(done);
+    expect(shown).toHaveLength(2);
+  });
+
+  it('asks the browser whether a side panel is open', async () => {
+    let contexts: unknown[] = [{}];
+    const presence = createPanelPresence({ getContexts: async () => contexts });
+    expect(await presence.isOpen()).toBe(true);
+    contexts = [];
+    expect(await presence.isOpen()).toBe(false);
   });
 });

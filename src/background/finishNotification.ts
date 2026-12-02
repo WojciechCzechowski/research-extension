@@ -9,7 +9,7 @@ export interface Notifier {
 
 // Whether the side panel is open at this moment.
 export interface PanelPresence {
-  isOpen(): boolean;
+  isOpen(): Promise<boolean>;
 }
 
 // What the notification says about how the Run ended, in plain language.
@@ -31,38 +31,35 @@ export function endedMessage(run: Run): string | undefined {
 
 // Wraps the Store so that saving a Run that has just ended (done or failed)
 // shows a notification, but only when the side panel is closed at that moment.
-// Only the first save of an ended Run counts, so a repeated save stays quiet.
+// "Just ended" is read from storage (ADR 0007): the saved Run had not ended
+// yet, so a resumed Run that ends again notifies again and a repeated save
+// stays quiet.
 export function withFinishNotification(
   store: Store,
   notifier: Notifier,
   panel: PanelPresence,
 ): Store {
-  const notified = new Set<string>();
   return {
     ...store,
     async saveRun(run) {
-      await store.saveRun(run);
       const message = endedMessage(run);
-      if (message === undefined || notified.has(run.id)) return;
-      notified.add(run.id);
-      if (panel.isOpen()) return;
+      const justEnded =
+        message !== undefined && (await store.getRun(run.id))?.status !== run.status;
+      await store.saveRun(run);
+      if (message === undefined || !justEnded) return;
+      if (await panel.isOpen()) return;
       notifier.show({ id: run.id, title: run.question, message });
     },
   };
 }
 
-// Counts the side panel's open connections. The panel connects while it is
-// open and Chrome disconnects it when it closes.
-export const PANEL_PORT_NAME = 'sidepanel';
-
-export function createPanelPresence() {
-  const ports = new Set<unknown>();
+// The side panel is open when the browser has a side panel context. Asked of
+// the browser each time, so nothing here can fall out of step (ADR 0007).
+// Any open side panel counts, in any window: one Run is active at a time.
+export function createPanelPresence(runtime: {
+  getContexts(filter: { contextTypes: Array<'SIDE_PANEL'> }): Promise<unknown[]>;
+}): PanelPresence {
   return {
-    isOpen: () => ports.size > 0,
-    connected(port: { name: string; onDisconnect: { addListener(cb: () => void): void } }) {
-      if (port.name !== PANEL_PORT_NAME) return;
-      ports.add(port);
-      port.onDisconnect.addListener(() => ports.delete(port));
-    },
+    isOpen: async () => (await runtime.getContexts({ contextTypes: ['SIDE_PANEL'] })).length > 0,
   };
 }
