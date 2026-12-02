@@ -652,6 +652,12 @@ dialog .button-row {
   color: var(--text-muted);
 }
 
+/* A URL wraps at its <wbr> break points first; main's overflow-wrap only
+   breaks a part that is longer than the whole line. */
+.step-url {
+  color: var(--text-muted);
+}
+
 .step-failure {
   color: var(--danger);
 }
@@ -889,11 +895,38 @@ fieldset {
   font-size: var(--text-sm);
 }
 
+/* Fields side by side when there is room, one per row when there isn't (a
+   narrow panel or 200% zoom). Each field spans four rows of the grid (label,
+   input, hint, error) through subgrid, so a label that wraps to two lines
+   keeps every input in the row aligned. */
+.settings-section {
+  container-type: inline-size;
+}
+
 .field-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  align-items: start;
+}
+
+@container (min-width: 17rem) {
+  .field-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--space-3);
+    row-gap: var(--space-1);
+  }
+
+  .field-grid > .field {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    align-items: end;
+  }
+
+  .field-grid > .field > .hint,
+  .field-grid > .field > .field-error {
+    align-self: start;
+  }
 }
 
 /* Mode as a segmented control: the radios stay real and focusable, the labels
