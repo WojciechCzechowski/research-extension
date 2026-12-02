@@ -23,6 +23,13 @@ function description(element: HTMLElement): string {
 
 const KEY = 'sk-ant-api03-abcdefghij';
 
+// Settings are their own view, opened from the gear button in the panel header.
+function renderSettings() {
+  const result = render(<SidePanel />);
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  return result;
+}
+
 function chooseOwnKey() {
   fireEvent.click(screen.getByRole('radio', { name: 'Own key' }));
 }
@@ -30,7 +37,7 @@ function chooseOwnKey() {
 async function ownKeyMode() {
   const fake = installFakeChrome();
   await fake.storage.set({ [MODE_KEY]: 'ownKey' });
-  render(<SidePanel />);
+  renderSettings();
   await screen.findByLabelText('Anthropic API key');
   return fake;
 }
@@ -38,7 +45,7 @@ async function ownKeyMode() {
 describe('Settings: mode', () => {
   it('starts in Mock mode and switches to own-key mode and back', async () => {
     const { storage } = installFakeChrome();
-    render(<SidePanel />);
+    renderSettings();
 
     expect((screen.getByRole('radio', { name: 'Mock mode' }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole('combobox', { name: 'Mock scenario' })).toBeTruthy();
@@ -169,7 +176,7 @@ describe('Settings: model', () => {
 describe('Settings: limits', () => {
   it('shows the default limits and saves edited ones in the units the engine uses', async () => {
     const { storage } = installFakeChrome();
-    render(<SidePanel />);
+    renderSettings();
 
     expect((screen.getByLabelText('Step limit') as HTMLInputElement).value).toBe('20');
     expect((screen.getByLabelText('Page limit') as HTMLInputElement).value).toBe('8');
@@ -192,7 +199,7 @@ describe('Settings: limits', () => {
 
   it('links an error to each invalid limit and saves nothing', async () => {
     const { storage } = installFakeChrome();
-    render(<SidePanel />);
+    renderSettings();
 
     const steps = screen.getByLabelText('Step limit');
     fireEvent.change(steps, { target: { value: '0' } });
@@ -230,7 +237,7 @@ describe('Settings: limits', () => {
 describe('Settings: Excluded domains', () => {
   it('shows the defaults, which cover mail, banking and the Google account', () => {
     installFakeChrome();
-    render(<SidePanel />);
+    renderSettings();
 
     const list = screen.getByRole('textbox', { name: 'Excluded domains' });
     expect((list as HTMLTextAreaElement).value.split('\n')).toEqual(DEFAULT_EXCLUDED_DOMAINS);
@@ -240,7 +247,7 @@ describe('Settings: Excluded domains', () => {
 
   it('saves an edited list, tidying URLs and repeats', async () => {
     const { storage } = installFakeChrome();
-    render(<SidePanel />);
+    renderSettings();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Excluded domains' }), {
       target: { value: 'https://www.Bank.example/login\nbank.example\n\nmail.example.org' },
@@ -257,7 +264,7 @@ describe('Settings: Excluded domains', () => {
 
   it('links an error to a line that is not a domain, and saves nothing', async () => {
     const { storage } = installFakeChrome();
-    render(<SidePanel />);
+    renderSettings();
 
     const list = screen.getByRole('textbox', { name: 'Excluded domains' });
     fireEvent.change(list, { target: { value: 'fine.example\nnot a domain' } });
@@ -271,7 +278,7 @@ describe('Settings: Excluded domains', () => {
   it('resets to the defaults', async () => {
     const { storage } = installFakeChrome();
     await storage.set({ [EXCLUDED_DOMAINS_KEY]: ['only.example'] });
-    render(<SidePanel />);
+    renderSettings();
     // The field is replaced once the stored list has loaded, so look it up each time.
     const list = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Excluded domains' });
     await waitFor(() => expect(list().value).toBe('only.example'));
@@ -289,7 +296,7 @@ describe('Settings: Excluded domains', () => {
 describe('Settings: accessibility', () => {
   it('passes axe in Mock mode and in own-key mode, with errors showing', async () => {
     installFakeChrome();
-    const { container } = render(<SidePanel />);
+    const { container } = renderSettings();
     const check = async () => {
       const results = await axe.run(container, {
         // jsdom has no layout or paint, so colour contrast can't be measured.
@@ -310,7 +317,7 @@ describe('Settings: accessibility', () => {
 
   it('keeps every control a native, focusable element', () => {
     installFakeChrome();
-    render(<SidePanel />);
+    renderSettings();
     const settings = screen.getByRole('region', { name: 'Settings' });
     const controls = within(settings).getAllByRole('radio').concat(
       within(settings).getAllByRole('textbox'),

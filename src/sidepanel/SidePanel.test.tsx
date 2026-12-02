@@ -511,6 +511,7 @@ describe('SidePanel', () => {
     it('offers the Mock scenarios, with the Happy path chosen until another is', async () => {
       installFakeChrome();
       render(<SidePanel />);
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
 
       const picker = screen.getByRole('combobox', { name: 'Mock scenario' });
       const options = within(picker).getAllByRole('option');
@@ -529,6 +530,7 @@ describe('SidePanel', () => {
     it('saves the chosen scenario for the next Run', async () => {
       const { storage } = installFakeChrome();
       render(<SidePanel />);
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
 
       fireEvent.change(screen.getByRole('combobox', { name: 'Mock scenario' }), {
         target: { value: 'promptInjection' },
@@ -547,6 +549,7 @@ describe('SidePanel', () => {
       await storage.set({ [MOCK_SCENARIO_KEY]: 'promptInjection' });
 
       render(<SidePanel />);
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
 
       await waitFor(() =>
         expect(

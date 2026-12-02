@@ -19,13 +19,30 @@ import {
   type StepFailureCode,
   type Step,
 } from "../shared/run";
-import { isLimits, LIMITS_KEY, limitsOf } from "../shared/settings";
+import { isKeyProblem, KEY_PROBLEM_KEY, type KeyProblem } from "../shared/apiKey";
+import {
+  isLimits,
+  isMockScenario,
+  isMode,
+  isModel,
+  LIMITS_KEY,
+  limitsOf,
+  MOCK_SCENARIO_KEY,
+  MOCK_SCENARIO_NAMES,
+  mockScenarioOf,
+  MODE_KEY,
+  MODE_NAMES,
+  modeOf,
+  MODEL_KEY,
+  MODEL_NAMES,
+  modelOf,
+} from "../shared/settings";
 import { RUN_FAILURE_MESSAGES, retryMessage } from "../shared/runErrors";
 import { useStoredValue } from "../shared/useStoredValue";
 import { ErrorBoundary, SectionFailed } from "./ErrorBoundary";
 import { History } from "./History";
 import { Report } from "./Report";
-import { Settings } from "./Settings";
+import { SettingsView } from "./Settings";
 import { StatusAnnouncer } from "./StatusAnnouncer";
 import { useQuestionDraft } from "./questionDraft";
 
@@ -48,37 +65,102 @@ export function SidePanel() {
   // A newly started Run is what the user wants to see.
   useEffect(() => setOpenedId(undefined), [latestRunId]);
   const heading = useRef<HTMLHeadingElement>(null);
+  // The panel shows either the research view or the Settings view, never both
+  // (ticket 21). A Run keeps going either way: it lives in the service worker.
+  const [view, setView] = useState<"research" | "settings">("research");
+  const gear = useRef<HTMLButtonElement>(null);
+  const closingSettings = useRef(false);
+  useEffect(() => {
+    if (view !== "research" || !closingSettings.current) return;
+    closingSettings.current = false;
+    gear.current?.focus();
+  }, [view]);
 
   return (
     <main>
-      <h1 ref={heading} tabIndex={-1}>
-        Deep Research
-      </h1>
+      <header className="panel-header">
+        <h1 ref={heading} tabIndex={-1}>
+          Deep Research
+        </h1>
+        {view === "research" && (
+          <button
+            ref={gear}
+            type="button"
+            aria-label="Settings"
+            className="gear"
+            onClick={() => setView("settings")}
+          >
+            <span aria-hidden="true">⚙</span>
+          </button>
+        )}
+      </header>
       <StatusAnnouncer run={latestRun} />
-      <ErrorBoundary fallback={<SectionFailed />}>
-        <QuestionForm runIsActive={runIsActive} />
-      </ErrorBoundary>
-      {openedId !== undefined && (
-        <button
-          type="button"
-          onClick={() => {
-            setOpenedId(undefined);
-            heading.current?.focus();
+      {view === "settings" ? (
+        <SettingsView
+          onBack={() => {
+            closingSettings.current = true;
+            setView("research");
           }}
-        >
-          Back to the latest Run
-        </button>
+        />
+      ) : (
+        <>
+          <ErrorBoundary fallback={<SectionFailed />}>
+            <NextRunSummary />
+            <KeyProblemNotice />
+            <QuestionForm runIsActive={runIsActive} />
+          </ErrorBoundary>
+          {openedId !== undefined && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpenedId(undefined);
+                heading.current?.focus();
+              }}
+            >
+              Back to the latest Run
+            </button>
+          )}
+          {openedId !== undefined && !run && (
+            <p>This run can't be displayed</p>
+          )}
+          {run && <RunView run={run} runIsActive={runIsActive} />}
+          <ErrorBoundary fallback={<SectionFailed />}>
+            <History openedId={openedId} onOpen={setOpenedId} />
+          </ErrorBoundary>
+        </>
       )}
-      {openedId !== undefined && !run && <p>This run can't be displayed</p>}
-      {run && <RunView run={run} runIsActive={runIsActive} />}
-      <ErrorBoundary fallback={<SectionFailed />}>
-        <History openedId={openedId} onOpen={setOpenedId} />
-      </ErrorBoundary>
-      <ErrorBoundary fallback={<SectionFailed />}>
-        <Settings />
-      </ErrorBoundary>
     </main>
   );
+}
+
+// What the next Run will use, so the user need not open Settings to check.
+function NextRunSummary() {
+  const mode = modeOf(useStoredValue(MODE_KEY, isMode));
+  const scenario = mockScenarioOf(
+    useStoredValue(MOCK_SCENARIO_KEY, isMockScenario),
+  );
+  const model = modelOf(useStoredValue(MODEL_KEY, isModel));
+  const detail =
+    mode === "mock"
+      ? `${MOCK_SCENARIO_NAMES[scenario]} scenario`
+      : MODEL_NAMES[model];
+  return (
+    <p className="hint">{`Next Run: ${MODE_NAMES[mode]}, ${detail}`}</p>
+  );
+}
+
+const KEY_PROBLEM_NOTICES: Record<KeyProblem, string> = {
+  missing: "No API key is saved. Open Settings to add one.",
+  rejected: "Anthropic did not accept your API key. Open Settings to fix it.",
+};
+
+// The key problem itself is explained next to the key field in Settings; here
+// the research view only points there.
+function KeyProblemNotice() {
+  const mode = modeOf(useStoredValue(MODE_KEY, isMode));
+  const problem = useStoredValue(KEY_PROBLEM_KEY, isKeyProblem);
+  if (mode !== "ownKey" || !problem) return null;
+  return <p>{KEY_PROBLEM_NOTICES[problem]}</p>;
 }
 
 function QuestionForm({ runIsActive }: { runIsActive: boolean }) {

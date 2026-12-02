@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   isKeyProblem,
   KEY_PROBLEM_KEY,
@@ -38,6 +38,7 @@ import {
   UNAVAILABLE_MOCK_SCENARIOS,
 } from '../shared/settings';
 import { useStoredValue } from '../shared/useStoredValue';
+import { ErrorBoundary, SectionFailed } from './ErrorBoundary';
 
 // Settings are not Runs, so the panel writes them itself; the service worker
 // reads them when a Run starts or continues. A choice applies from the next Run.
@@ -45,13 +46,35 @@ function save(items: Record<string, unknown>, what: string) {
   chrome.storage.local.set(items).catch((error: unknown) => console.error(`Could not save ${what}`, error));
 }
 
-export function Settings() {
-  const mode = modeOf(useStoredValue(MODE_KEY, isMode));
+// The Settings view replaces the research view in the panel (ticket 21). Its
+// heading and Back button sit outside the error boundary, so the user can
+// always get back even if the settings themselves fail to render. The user
+// opened it, so focus moves to its heading; ADR 0011's rule is about not
+// moving focus on the user's behalf while a Run updates.
+export function SettingsView({ onBack }: { onBack: () => void }) {
   const headingId = useId();
-  const modeHintId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   return (
     <section aria-labelledby={headingId}>
-      <h2 id={headingId}>Settings</h2>
+      <h2 id={headingId} ref={heading} tabIndex={-1}>
+        Settings
+      </h2>
+      <button type="button" onClick={onBack}>
+        Back
+      </button>
+      <ErrorBoundary fallback={<SectionFailed />}>
+        <Settings />
+      </ErrorBoundary>
+    </section>
+  );
+}
+
+function Settings() {
+  const mode = modeOf(useStoredValue(MODE_KEY, isMode));
+  const modeHintId = useId();
+  return (
+    <>
       <fieldset aria-describedby={modeHintId}>
         <legend>Mode</legend>
         {modes.map((option) => (
@@ -73,7 +96,7 @@ export function Settings() {
       {mode === 'mock' ? <MockScenario /> : <OwnKeySettings />}
       <LimitsForm />
       <ExcludedDomainsForm />
-    </section>
+    </>
   );
 }
 
