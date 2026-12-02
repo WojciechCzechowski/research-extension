@@ -168,7 +168,7 @@ It works in two modes:
 - While a Run is active, a recurring alarm (~30s) wakes the service worker to continue it. On browser start, active Runs become `interrupted`.
 
 ### Failures, timeouts and retries (ADR 0012)
-- Timeouts: decision ~60s, search ~10s, page fetch ~10s, tab fallback ~15s, report stream fails after ~30s with no text, plus a whole-Run time limit.
+- Timeouts: decision ~60s, search ~10s, page fetch ~10s, tab fallback ~15s, report stream fails after ~30s with no activity (text, or the model's thinking progress, which is never shown), plus a whole-Run time limit.
 - Step failures (recorded on the Step, passed to the Agent, Run continues): `page_blocked`, `page_timeout`, `extraction_empty`, `url_not_allowed`, `search_unavailable`.
 - Run failures (move the Run to `failed` with `{ code, retryable }`):
   - retryable: `rate_limited` (after 3 retries with back-off respecting `retry-after`), `agent_timeout`, `repeated_step_failures` (3 failed Steps in a row), `connection_error`

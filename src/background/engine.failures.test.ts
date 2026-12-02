@@ -285,6 +285,37 @@ describe('Run engine: timeouts', () => {
     expect(reportsSavedBeforeDone(saved)).toEqual([]);
   });
 
+  it('keeps writing while the Agent thinks for longer than the silence timeout, then writes the Report', async () => {
+    const { clock, advance } = manualClock();
+    const { agent: scripted } = scriptedAgent([finish], REPORT);
+    const agent: Agent = {
+      decide: scripted.decide,
+      // Thinks for about three silence timeouts before the first words, saying
+      // only that it is still working: an empty chunk is activity with no text.
+      async *writeReport(brief) {
+        for (let i = 0; i < 3; i++) {
+          yield '';
+          await clock.sleep(TIMEOUTS.reportSilenceMs - 1);
+        }
+        yield* scripted.writeReport(brief);
+      },
+    };
+    const { store, saved } = recordingStore();
+    const { engine } = engineWith(agent, { clock, store });
+
+    const finished = engine.startRun(QUESTION);
+    await settle();
+    for (let i = 0; i < 3; i++) {
+      expect((await store.getActiveRun())?.status).toBe('writing');
+      advance(TIMEOUTS.reportSilenceMs - 1);
+      await settle();
+    }
+
+    const id = await finished;
+    expect(await store.getRun(id)).toMatchObject({ status: 'done', report: REPORT.join('') });
+    expect(reportsSavedBeforeDone(saved)).toEqual([]);
+  });
+
   it('records a search that takes about 10s as search_unavailable, and the Run carries on', async () => {
     const { clock, advance } = manualClock();
     const { agent } = scriptedAgent([search, finish], REPORT);

@@ -4,9 +4,9 @@
 
 **Blocked by:** 24 (Report shown only when complete)
 
-**Status:** to do
+**Status:** done, except the measurement, which needs a real key (see the first item)
 
-- [ ] Measure time to first `text_delta` and to first stream event of any kind for a Report on Haiku, Sonnet and Opus at `medium` effort
-- [ ] If thinking can outlast the silence timeout, `writeReport` signals activity for thinking events and the engine's silence timer resets on it; text alone still makes up the Report
-- [ ] Seam 1 test: a Report stream that sends only activity for longer than the silence timeout, then text, completes instead of failing
-- [ ] ADR 0012 and SPEC say what counts as activity for the silence timeout
+- [ ] Measure time to first `text_delta` and to first stream event of any kind for a Report on Haiku, Sonnet and Opus at `medium` effort. Not run yet: `src/background/byok/reportThinking.live.test.ts` does it with your own key. What we know without it: all three models think by default and hide it (`display: "omitted"`), and the SDK drops pings, so a long think sent no events at all. The fix was needed whatever the timings turn out to be.
+- [x] If thinking can outlast the silence timeout, `writeReport` signals activity for thinking events and the engine's silence timer resets on it; text alone still makes up the Report
+- [x] Seam 1 test: a Report stream that sends only activity for longer than the silence timeout, then text, completes instead of failing
+- [x] ADR 0012 and SPEC say what counts as activity for the silence timeout
