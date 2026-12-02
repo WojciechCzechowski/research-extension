@@ -135,8 +135,8 @@ It works in two modes:
 ### Model integration (BYOKAgent)
 - `@anthropic-ai/sdk` with `dangerouslyAllowBrowser: true` (the user's own key), `maxRetries: 0`, and explicit timeouts.
 - Default model `claude-opus-5-5` with `effort: "medium"` set explicitly; selectable alternatives `claude-sonnet-5-5` and `claude-haiku-5-5`.
-- Server-side refusal fallback enabled (`fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta). `stop_reason` is checked before reading content; a final refusal fails the Run with `refused` (not retryable).
-- SDK error classes map to Run errors: rate limit and connection errors are retryable; authentication errors are fatal and shown next to the key field.
+- Server-side refusal fallback enabled (`fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta) for Opus 5.5 and Sonnet 5.5; Haiku 5.5 has no server-side fallback, so its refusals end the Run directly. `stop_reason` is checked before reading content; a final refusal fails the Run with `refused` (not retryable).
+- SDK error classes map to Run errors: rate limit (and overloaded) and connection errors are retryable; authentication errors are fatal and shown next to the key field; any other rejected request (such as a model the key can't use) fails the Run with `request_rejected`.
 
 ### Reading pages (ADRs 0002, 0003)
 - Default: fetch with `credentials: "omit"`, then parse and extract with Readability in the offscreen document.
@@ -171,7 +171,7 @@ It works in two modes:
 - Step failures (recorded on the Step, passed to the Agent, Run continues): `page_blocked`, `page_timeout`, `extraction_empty`, `url_not_allowed`, `search_unavailable`.
 - Run failures (move the Run to `failed` with `{ code, retryable }`):
   - retryable: `rate_limited` (after 3 retries with back-off respecting `retry-after`), `agent_timeout`, `repeated_step_failures` (3 failed Steps in a row), `connection_error`
-  - not retryable: `invalid_agent_reply`, `auth_failed`, `refused`
+  - not retryable: `invalid_agent_reply`, `auth_failed`, `refused`, `request_rejected`
 - Search has no fallback provider; this is deliberate. When search is unavailable, the Agent is told and either finishes with what it has or the Run fails as retryable.
 - Every user-facing error message says what happened and what the user can do.
 

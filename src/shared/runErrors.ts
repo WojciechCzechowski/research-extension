@@ -17,6 +17,8 @@ export const RUN_FAILURE_MESSAGES: Record<RunFailureCode, string> = {
     'The API key was not accepted. Check the key in Settings, then start a new Run.',
   refused:
     'The model declined to research this question. Rephrase the question and start a new Run.',
+  request_rejected:
+    'The model’s service rejected the request. The chosen model may not be available to your key: pick another model in Settings, then start a new Run.',
 };
 
 // Shown while the engine waits to ask the model again after a rate limit.

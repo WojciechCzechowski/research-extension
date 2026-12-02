@@ -20,7 +20,7 @@ export interface Agent {
 // the engine times calls out itself (`agent_timeout`).
 export type AgentFailureCode = Extract<
   RunFailureCode,
-  'rate_limited' | 'connection_error' | 'auth_failed' | 'refused'
+  'rate_limited' | 'connection_error' | 'auth_failed' | 'refused' | 'request_rejected'
 >;
 
 // What `Agent` rejects with when the model's service fails a call. A rate

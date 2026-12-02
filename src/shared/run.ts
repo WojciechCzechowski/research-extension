@@ -95,6 +95,7 @@ export const runFailureCodes = [
   'invalid_agent_reply',
   'auth_failed',
   'refused',
+  'request_rejected',
 ] as const;
 const runFailureCodeSchema = z.enum(runFailureCodes);
 export type RunFailureCode = z.infer<typeof runFailureCodeSchema>;

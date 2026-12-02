@@ -259,13 +259,11 @@ describe('BYOKAgent decisions', () => {
     expect(await rejection(agent.decide(runWith([])))).toMatchObject({ code: 'connection_error' });
   });
 
-  it('passes on a request the API rejects as invalid, which is not a service failure', async () => {
-    const { agent } = setup([apiError(400, 'invalid_request_error')]);
+  it('fails as request_rejected, not retryable, when the API rejects the request', async () => {
+    const { agent } = setup([apiError(404, 'not_found_error'), apiError(400, 'invalid_request_error')]);
 
-    const error = await rejection(agent.decide(runWith([])));
-
-    expect(error).not.toBeInstanceOf(AgentFailure);
-    expect(error).not.toBeInstanceOf(InvalidAgentReply);
+    expect(await rejection(agent.decide(runWith([])))).toMatchObject({ code: 'request_rejected' });
+    expect(await rejection(agent.decide(runWith([])))).toMatchObject({ code: 'request_rejected' });
   });
 });
 

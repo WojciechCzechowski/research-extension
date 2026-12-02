@@ -43,7 +43,7 @@ const agent = createModeAgent(
         apiKey: await loadApiKey(),
         model: modelOf((await chrome.storage.local.get(MODEL_KEY))[MODEL_KEY]),
       }),
-      reportKeyProblem: (problem) => reportKeyProblem(problem),
+      reportKeyProblem,
     }),
   },
   async () => modeOf((await chrome.storage.local.get(MODE_KEY))[MODE_KEY]),
