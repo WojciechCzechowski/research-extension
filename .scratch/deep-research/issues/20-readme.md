@@ -4,7 +4,7 @@
 
 **Blocked by:** 01–19 and 21. If ticket 16 (tab fallback) or 19 (notification) is cut, this ticket no longer waits for it.
 
-**Status:** done (author examples in "How I built this" pending)
+**Status:** done
 
 - [x] Follows the README outline in SPEC.md ("Further Notes"), in that order, top-down: overall picture first, technical detail after
 - [x] Opens with the overall picture: how a person researches a question, then the agent loop as the same process, using the glossary vocabulary (Run, Agent, Action, Step, Note, Report, Source, Citation)

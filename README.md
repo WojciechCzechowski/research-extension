@@ -260,17 +260,15 @@ Each significant decision is recorded in [docs/adr/](docs/adr/) with the options
 
 I built this openly with [Claude Code](https://claude.com/claude-code). I wrote the spec, the glossary and the decision records with it first, split the work into tickets, and had it implement them one ticket at a time on separate branches, with a code review before each merge. The tests and decision records are how I kept the design mine: the behaviour described here is covered by tests, and every decision says what it rejected.
 
-Where I overruled the AI:
+### Where I overruled or corrected the AI
 
-> **TODO (author):** add two or three concrete examples in your own words.
-
-<!--
-Candidates from the final day, to confirm or replace:
-- The Report streamed into the panel as it was written; I had it shown only when complete, because the text jumped around under the reader (ADR 0013).
-- After a Report was done, the question stayed in the input above it; I asked for the Report to lead and for "New research" to replace the old Run.
-- Testing in Opera, I found that a new Run sometimes failed to start right after Cancel; it was a race in the engine when the service worker woke up.
-- ADR 0009: raw fetch with a hand-written SSE parser was chosen first, then reversed in favour of the official SDK.
--->
+- **The UI, above all ([ticket 22](.scratch/deep-research/issues/22-ui-polish.md)).** Once Claude had worked through the feature tickets, everything worked, but the UI was a disaster: no visual system, inconsistent spacing, no hierarchy, and everything in one long scroll. I ran a design critique on it and directed the fixes from there, one by one: design tokens, button variants, spacing, History in its own view, and the Step list folding away so the Report leads. Most of what you see in the panel comes from that pass.
+- **The Report is shown only when it is complete ([ADR 0013](docs/adr/0013-report-shown-only-when-complete.md)).** The first design streamed the Report into the panel as it was written. The text jumped around under the reader: lines turned into headings and `[3` turned into a Citation after they had already been read. I decided the stream stays inside the engine and the Report appears once, whole.
+- **Settings as their own view ([ticket 21](.scratch/deep-research/issues/21-settings-view.md)).** Settings were a section at the bottom of the panel's single scroll. I moved them into their own view behind a gear button, so the panel shows research or settings, never both.
+- **Opera Neon.** The extension relied on Chrome's side panel API, which Opera Neon switches off, so there it did nothing at all. I had the same panel open in a tab wherever the side panel is missing.
+- **The Report leads, not the input.** After a Run finished, Claude's layout kept the full composer, with the old question still in it, above the Report. Claude's first fix pushed the old Run down under the composer when starting new research; I had the composer replace it instead, with a way back. I also moved "New research" next to "Open full report", so nothing shifts when a Run ends.
+- **No dead ends while a Run is active.** Claude's version let you open the composer during a Run, only to find Start disabled. Of the options we weighed, I rejected a disabled button with a tooltip (unreachable by keyboard) and chose hiding "New research" until the Run ends.
+- **Testing by hand caught what 300+ tests didn't.** In Opera, a new Run sometimes failed to start right after Cancel. It was a race in the engine when the browser woke the service worker, made worse by a change Claude had just made that cleared the question before the Run had started. I also caught that a Run cancelled mid-research still ended its timeline on its last Step after Claude's first fix covered only one case.
 
 ## What would change for production
 
