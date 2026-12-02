@@ -95,27 +95,26 @@ Three questions are easy to blur, so they are kept apart ([ADR 0001](docs/adr/00
 | Where does the loop run? | The extension's service worker | A server, with the extension carrying out Actions |
 
 ```mermaid
-flowchart LR
-    subgraph Extension
-        Panel["Side panel<br/>(React)"]
+flowchart TB
+    subgraph Views["Views (read only)"]
+        Panel["Side panel"]
         ReportPage["Full-report page"]
-        subgraph SW["Service worker"]
-            Engine["Run engine<br/>(the loop and lifecycle)"]
-        end
-        Store[("Store<br/>chrome.storage.local")]
-        Offscreen["Offscreen document<br/>(parse search results,<br/>extract pages with Readability)"]
     end
+    Store[("Store<br/>chrome.storage.local")]
+    Engine["Run engine<br/>(service worker)"]
     Agent["Agent<br/>MockAgent or BYOKAgent"]
-    Model["Anthropic API"]
-    Web["Web<br/>DuckDuckGo, fetched pages,<br/>tab fallback"]
+    Web["Web<br/>mock, or real search and pages"]
+    Model(["Anthropic API"])
+    Sites(["DuckDuckGo and web pages"])
+    Offscreen["Offscreen document<br/>(parses HTML with Readability)"]
 
-    Panel -- "one-way commands<br/>start, cancel, writeNow, resume" --> Engine
+    Panel -- "one-way commands" --> Engine
     Engine -- "saves every change" --> Store
-    Store -- "storage.onChanged" --> Panel
-    Store -- "reads the Run by id" --> ReportPage
+    Store -- "storage.onChanged" --> Views
     Engine -- "decide / write Report" --> Agent
-    Agent -.-> Model
     Engine -- "search / readPage" --> Web
+    Agent -.-> Model
+    Web -.-> Sites
     Web --> Offscreen
 ```
 
@@ -155,31 +154,48 @@ A typical exchange, as the engine sees it:
 
 ## The Run lifecycle
 
-The lifecycle is one pure function, `transition(run, event)`, in [`src/background/lifecycle.ts`](src/background/lifecycle.ts), with no state-machine library ([ADR 0008](docs/adr/0008-run-lifecycle.md)). This diagram matches its transitions:
+The lifecycle is one pure function, `transition(run, event)`, in [`src/background/lifecycle.ts`](src/background/lifecycle.ts), with no state-machine library ([ADR 0008](docs/adr/0008-run-lifecycle.md)). A Run is working while it is `running` (researching) or `writing` its Report. Every way out of those two applies to both, so the diagram groups them:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> running: start
-    running --> writing: finish (Agent, limit, or Write report now)
-    writing --> done: Report complete
-    running --> cancelled: cancel
-    writing --> cancelled: cancel
+    direction LR
+    state "Working" as working {
+        [*] --> running: start
+        running --> writing: finish
+    }
+    working --> done: Report complete
+    working --> cancelled: cancel
+    working --> failed: fatal error
+    working --> interrupted: browser restarted
+    working --> paused: offline
+    paused --> working: back online
     paused --> cancelled: cancel
-    running --> failed: fatal error
-    writing --> failed: fatal error
-    running --> interrupted: browser restarted
-    writing --> interrupted: browser restarted
-    running --> paused: browser offline
-    writing --> paused: browser offline
-    paused --> running: back online (if it was researching)
-    paused --> writing: back online (if it was writing)
-    interrupted --> running: resume (if it was researching)
-    interrupted --> writing: resume (if it was writing)
-    failed --> running: resume, retryable errors only
-    failed --> writing: resume, retryable errors only
+    interrupted --> working: resume
+    failed --> working: resume (retryable only)
     done --> [*]
     cancelled --> [*]
 ```
+
+`finish` comes from the Agent, a limit, or **Write report now**. Only `writing` reaches `done`. Every arrow back into Working returns the Run to the phase it stopped in.
+
+<details>
+<summary>Every transition, as the function implements it</summary>
+
+| From | Event | To |
+| --- | --- | --- |
+| (start) | Start | `running` |
+| `running` | Agent calls `finish`, a limit is reached, or Write report now | `writing` |
+| `writing` | Report complete | `done` |
+| `running`, `writing` | Cancel | `cancelled` |
+| `running`, `writing` | Fatal error | `failed` |
+| `running`, `writing` | Browser restarted | `interrupted` |
+| `running`, `writing` | Browser offline | `paused` |
+| `paused` | Back online (checked on the alarm) | The phase it was in |
+| `paused` | Cancel | `cancelled` |
+| `interrupted` | Resume | The phase it was in |
+| `failed` | Resume (retryable errors only) | The phase it was in |
+
+</details>
 
 - **Only one Run is active at a time** (`running`, `writing` or `paused`), and there is no queue.
 - **Limits end the research, they don't fail it.** At the step, page or time limit, the Run moves to writing and the Report says it stopped at a limit.
