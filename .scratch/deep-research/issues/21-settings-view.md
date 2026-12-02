@@ -4,7 +4,7 @@
 
 **Blocked by:** 11 (Panel accessibility), 13 (Settings), 17 (History)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A gear button in the panel header, with the accessible name "Settings", opens the Settings view; the research view (question, Step list, Report, History) is not rendered while it is open
 - [x] The Settings view has a heading and a "Back" button; Back returns to the research view
