@@ -8,6 +8,7 @@ import {
 } from '../shared/settings';
 import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
+import { createPanelPresence, withFinishNotification } from './finishNotification';
 import { createKeepAlive, KEEP_ALIVE_ALARM } from './keepAlive';
 import { createMockAgent } from './mock/mockAgent';
 import { createMockWeb } from './mock/mockWeb';
@@ -25,7 +26,33 @@ async function chosenLimits() {
   return limitsOf((await chrome.storage.local.get(LIMITS_KEY))[LIMITS_KEY]);
 }
 
-const store = createStorageStore(chrome.storage.local);
+const panel = createPanelPresence();
+chrome.runtime.onConnect.addListener(panel.connected);
+
+// A Run that ends while the panel is closed shows a notification; clicking it
+// opens the side panel (ticket 19).
+const store = withFinishNotification(
+  createStorageStore(chrome.storage.local),
+  {
+    show: ({ id, title, message }) =>
+      void chrome.notifications
+        .create(id, {
+          type: 'basic',
+          iconUrl: chrome.runtime.getURL('icon-128.png'),
+          title,
+          message,
+        })
+        .catch((error: unknown) => console.error('Could not show the notification', error)),
+  },
+  panel,
+);
+chrome.notifications.onClicked.addListener((id) => {
+  void chrome.notifications.clear(id);
+  chrome.windows
+    .getLastFocused()
+    .then((window) => chrome.sidePanel.open({ windowId: window.id as number }))
+    .catch((error: unknown) => console.error('Could not open the side panel', error));
+});
 
 // Mock mode is the only mode until own-key mode arrives (tickets 13–15).
 const engine = createRunEngine({
