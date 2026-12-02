@@ -17,6 +17,7 @@ import { createByokAgent } from './byok/byokAgent';
 import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
 import { createPanelPresence, withFinishNotification } from './finishNotification';
+import { createPanelOpener } from './panelOpener';
 import { createKeepAlive, KEEP_ALIVE_ALARM } from './keepAlive';
 import { createMockAgent } from './mock/mockAgent';
 import { createMockWeb } from './mock/mockWeb';
@@ -71,10 +72,13 @@ const web: Web = {
   readPage: async (url) => (await chosenWeb()).readPage(url),
 };
 
-const panel = createPanelPresence(chrome.runtime);
+// The side panel, or a tab where the browser has none (Opera Neon, ticket 26).
+const panelUrl = chrome.runtime.getURL('src/sidepanel/index.html');
+const panelOpener = createPanelOpener(chrome, panelUrl);
+const panel = createPanelPresence(chrome.runtime, panelUrl);
 
 // A Run that ends while the panel is closed shows a notification; clicking it
-// opens the side panel (ticket 19).
+// opens the panel (ticket 19).
 const store = withFinishNotification(
   withTabCleanup(createStorageStore(chrome.storage.local), tabFallback.removeGroup),
   {
@@ -98,13 +102,13 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 });
 chrome.notifications.onClicked.addListener((id) => {
   void chrome.notifications.clear(id);
-  const open = (windowId: number) => chrome.sidePanel.open({ windowId });
+  const open = (windowId: number) => panelOpener.open(windowId);
   (focusedWindowId !== undefined
     ? open(focusedWindowId)
     : chrome.windows
         .getLastFocused({ windowTypes: ['normal'] })
         .then((window) => (window.id === undefined ? undefined : open(window.id)))
-  )?.catch((error: unknown) => console.error('Could not open the side panel', error));
+  )?.catch((error: unknown) => console.error('Could not open the panel', error));
 });
 
 // The Agent of the chosen mode: scripted in Mock mode, the model with an own key.
@@ -132,12 +136,8 @@ const engine = createRunEngine({
   chosenAgent,
 });
 
-// Open the side panel when the toolbar button is clicked.
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.sidePanel
-    .setPanelBehavior({ openPanelOnActionClick: true })
-    .catch((error: unknown) => console.error('Could not set side panel behaviour', error));
-});
+// Open the panel when the toolbar button is clicked.
+panelOpener.listenToToolbarButton((error) => console.error('Could not open the panel', error));
 
 const logError = (what: string) => (error: unknown) => console.error(what, error);
 

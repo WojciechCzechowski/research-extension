@@ -87,6 +87,9 @@ body {
 /* Reflows in a ~360px panel at 200% zoom: no fixed widths, and long URLs and
    words wrap instead of scrolling sideways. */
 main {
+  /* Keeps a panel width where it opens in a tab (no side panel, ticket 26). */
+  max-width: 40rem;
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
