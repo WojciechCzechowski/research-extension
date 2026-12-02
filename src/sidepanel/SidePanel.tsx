@@ -106,6 +106,13 @@ function RunView({ run }: { run: Run }) {
       <ErrorBoundary fallback={<SectionFailed />}>
         <StepList run={run} />
       </ErrorBoundary>
+      {run.status === 'done' && (
+        <p>
+          <a href={`../report/index.html?run=${encodeURIComponent(run.id)}`} target="_blank" rel="noopener noreferrer">
+            Open full report (opens in new tab)
+          </a>
+        </p>
+      )}
       {(run.status === 'writing' || run.status === 'done') && <Report run={run} />}
     </section>
   );

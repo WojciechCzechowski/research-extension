@@ -146,7 +146,7 @@ function SourcesList({ sources, cited, ids }: { sources: Source[]; cited: Set<nu
   const headingId = useId();
   if (sources.length === 0) return null;
   return (
-    <section aria-labelledby={headingId}>
+    <section aria-labelledby={headingId} className="sources">
       <h2 id={headingId}>Sources</h2>
       <ol>
         {sources.map((source) => (
@@ -165,6 +165,7 @@ function SourcesList({ sources, cited, ids }: { sources: Source[]; cited: Set<nu
                 {' '}
                 <a
                   href={`#${ids.citation(source.number)}`}
+                  className="back-link"
                   aria-label={`Back to citation for Source ${source.number}`}
                 >
                   Back to citation

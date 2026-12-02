@@ -197,3 +197,13 @@ describe('Report', () => {
     expect(within(done).getByRole('link', { name: 'Source 1: Tidal power output' })).toBeTruthy();
   });
 });
+
+describe('Report: full report link', () => {
+  it('links a finished Run to the full-report page in a new tab', async () => {
+    await showRun(doneRun());
+
+    const link = screen.getByRole('link', { name: 'Open full report (opens in new tab)' });
+    expect(link.getAttribute('href')).toBe('../report/index.html?run=r1');
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+});

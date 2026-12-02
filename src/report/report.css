@@ -1,0 +1,82 @@
+/* The full-report page: a comfortable reading width on screen. */
+main {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1rem;
+  line-height: 1.6;
+}
+
+.report-question {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 1rem;
+}
+
+/* The print stylesheet is what "Save as PDF" produces. No colour or screen
+   chrome; each Source shows its address, since a printed link can't be followed. */
+@media print {
+  main {
+    max-width: none;
+    padding: 0;
+    color: #000;
+    background: #fff;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  .report-actions,
+  .back-link,
+  [role='tooltip'],
+  [role='status'] {
+    display: none;
+  }
+
+  /* The page's own h1 is the document title; the question follows it. */
+  h1 {
+    font-size: 1.5rem;
+  }
+
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    break-after: avoid;
+  }
+
+  li,
+  p {
+    orphans: 3;
+    widows: 3;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* Citations stay as plain [n] markers that match the numbered Sources. */
+  .citation a {
+    text-decoration: none;
+  }
+
+  .sources li {
+    break-inside: avoid;
+    overflow-wrap: anywhere;
+  }
+
+  .sources a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-size: 0.85em;
+  }
+
+  .sources a[href^='http'] span[aria-hidden='true'] {
+    display: none;
+  }
+}
