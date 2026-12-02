@@ -38,6 +38,7 @@ describe('History', () => {
   it('lists past Runs newest first with status and date, and a damaged entry', async () => {
     await seed();
     render(<SidePanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
 
     const list = await screen.findByRole('list', { name: 'Past Runs' });
     const items = within(list).getAllByRole('listitem');
@@ -53,13 +54,35 @@ describe('History', () => {
   it('reopens a past Run with its Steps and Report, and goes back', async () => {
     await seed();
     render(<SidePanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Older question' }));
 
+    // The research view comes back with the reopened Run, and focus on its question.
     await waitFor(() => expect(screen.getByText('Searching: old query')).toBeTruthy());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Older question' })),
+    );
     expect(screen.getByText(/The old report text/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to the latest Run' }));
     await waitFor(() => expect(screen.queryByText('Searching: old query')).toBeNull());
+  });
+
+  it('is its own view: it replaces the research view, takes focus, and Back returns focus to the History button', async () => {
+    await seed();
+    render(<SidePanel />);
+    const historyButton = screen.getByRole('button', { name: 'History' });
+
+    fireEvent.click(historyButton);
+
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'History' }));
+    expect(screen.queryByRole('textbox', { name: 'Research question' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(screen.getByRole('textbox', { name: 'Research question' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'History' }));
   });
 });

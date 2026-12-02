@@ -28,7 +28,7 @@ async function storeRun(storage: StorageArea, run: Run) {
 function stepLabels(steps: HTMLElement) {
   return within(steps)
     .getAllByRole('listitem')
-    .map((item) => item.firstElementChild?.textContent);
+    .map((item) => item.querySelector('p')?.textContent);
 }
 
 function runningRun(steps: Step[], createdAt = 0): Run {
@@ -217,7 +217,7 @@ describe('SidePanel', () => {
 
       const steps = await screen.findByRole('log', { name: 'Steps' });
       const failed = within(steps).getAllByRole('listitem')[1];
-      expect(failed?.textContent).toContain('✕ Blocked: the site refused access');
+      expect(failed?.textContent).toContain('Blocked: the site refused access');
       expect(failed?.textContent).toContain(PAGE_URL);
     });
 
@@ -240,7 +240,7 @@ describe('SidePanel', () => {
 
       const steps = await screen.findByRole('log', { name: 'Steps' });
       const refused = within(steps).getAllByRole('listitem')[1];
-      expect(refused?.textContent).toContain('✕ Not allowed: URL wasn’t in the search results');
+      expect(refused?.textContent).toContain('Not allowed: URL wasn’t in the search results');
       expect(refused?.textContent).toContain(attacker);
     });
 

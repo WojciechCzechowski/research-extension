@@ -253,4 +253,12 @@ describe('axe', () => {
     await screen.findByRole('button', { name: 'Go to report' });
     await expectNoViolations(container);
   });
+  it('passes on the History view, with the current Run among past ones', async () => {
+    const { storage } = installFakeChrome();
+    await save(storage, done([readStep(1), finishStep]));
+    const { container } = render(<SidePanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    await screen.findByRole('list', { name: 'Past Runs' });
+    await expectNoViolations(container);
+  });
 });
