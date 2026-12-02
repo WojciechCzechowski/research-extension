@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { sendCommand } from '../shared/commands';
-import { LIMIT_NAMES, SLOW_STEP_MS } from '../shared/limits';
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { sendCommand } from "../shared/commands";
+import { LIMIT_NAMES, SLOW_STEP_MS } from "../shared/limits";
 import {
   isActive,
   isRun,
@@ -11,28 +11,59 @@ import {
   type Run,
   type StepFailureCode,
   type Step,
-} from '../shared/run';
-import { isLimits, LIMITS_KEY, limitsOf } from '../shared/settings';
-import { RUN_FAILURE_MESSAGES, retryMessage } from '../shared/runErrors';
-import { useStoredValue } from '../shared/useStoredValue';
-import { ErrorBoundary, SectionFailed } from './ErrorBoundary';
-import { Report } from './Report';
-import { Settings } from './Settings';
+} from "../shared/run";
+import { isLimits, LIMITS_KEY, limitsOf } from "../shared/settings";
+import { RUN_FAILURE_MESSAGES, retryMessage } from "../shared/runErrors";
+import { useStoredValue } from "../shared/useStoredValue";
+import { ErrorBoundary, SectionFailed } from "./ErrorBoundary";
+import { History } from "./History";
+import { Report } from "./Report";
+import { Settings } from "./Settings";
 
 // The side panel is a view of storage (ADR 0007): it sends one-way commands
 // and renders the latest Run as the service worker saves it.
 export function SidePanel() {
   const latestRunId = useStoredValue(RUN_INDEX_KEY, isRunIndex)?.at(-1);
-  const run = useStoredValue(latestRunId === undefined ? undefined : runKey(latestRunId), isRun);
-  const runIsActive = run !== undefined && isActive(run);
+  const latestRun = useStoredValue(
+    latestRunId === undefined ? undefined : runKey(latestRunId),
+    isRun,
+  );
+  const runIsActive = latestRun !== undefined && isActive(latestRun);
+  // A Run reopened from History is shown in place of the latest one.
+  const [openedId, setOpenedId] = useState<string>();
+  const opened = useStoredValue(
+    openedId === undefined ? undefined : runKey(openedId),
+    isRun,
+  );
+  const run = openedId === undefined ? latestRun : opened;
+  // A newly started Run is what the user wants to see.
+  useEffect(() => setOpenedId(undefined), [latestRunId]);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   return (
     <main>
-      <h1>Deep Research</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        Deep Research
+      </h1>
       <ErrorBoundary fallback={<SectionFailed />}>
         <QuestionForm runIsActive={runIsActive} />
       </ErrorBoundary>
-      {run && <RunView run={run} />}
+      {openedId !== undefined && (
+        <button
+          type="button"
+          onClick={() => {
+            setOpenedId(undefined);
+            heading.current?.focus();
+          }}
+        >
+          Back to the latest Run
+        </button>
+      )}
+      {openedId !== undefined && !run && <p>This run can't be displayed</p>}
+      {run && <RunView run={run} runIsActive={runIsActive} />}
+      <ErrorBoundary fallback={<SectionFailed />}>
+        <History openedId={openedId} onOpen={setOpenedId} />
+      </ErrorBoundary>
       <ErrorBoundary fallback={<SectionFailed />}>
         <Settings />
       </ErrorBoundary>
@@ -41,14 +72,14 @@ export function SidePanel() {
 }
 
 function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState("");
   const trimmed = question.trim();
   const reasonId = useId();
 
   const start = (event: FormEvent) => {
     event.preventDefault();
     if (!trimmed || runIsActive) return;
-    sendCommand({ type: 'start', question: trimmed });
+    sendCommand({ type: "start", question: trimmed });
   };
 
   return (
@@ -68,24 +99,25 @@ function QuestionForm({ runIsActive }: { runIsActive: boolean }) {
       </button>
       {runIsActive && (
         <p id={reasonId}>
-          A Run is already in progress. Cancel it or wait for it to finish to start another.
+          A Run is already in progress. Cancel it or wait for it to finish to
+          start another.
         </p>
       )}
     </form>
   );
 }
 
-const statusText: Record<Run['status'], string> = {
-  running: 'Researching…',
-  writing: 'Writing report…',
-  done: 'Done',
-  cancelled: 'Cancelled',
-  failed: 'Failed',
-  interrupted: 'Interrupted',
-  paused: 'Paused: waiting for the network…',
+const statusText: Record<Run["status"], string> = {
+  running: "Researching…",
+  writing: "Writing report…",
+  done: "Done",
+  cancelled: "Cancelled",
+  failed: "Failed",
+  interrupted: "Interrupted",
+  paused: "Paused: waiting for the network…",
 };
 
-function RunView({ run }: { run: Run }) {
+function RunView({ run, runIsActive }: { run: Run; runIsActive: boolean }) {
   return (
     <section aria-labelledby="run-question">
       <h2 id="run-question">{run.question}</h2>
@@ -93,30 +125,41 @@ function RunView({ run }: { run: Run }) {
       {/* Always present, so screen readers announce the message when it is
           added; an alert inserted with its text already in it is often missed. */}
       <div role="alert">
-        {run.status === 'failed' && <p>{RUN_FAILURE_MESSAGES[run.error.code]}</p>}
+        {run.status === "failed" && (
+          <p>{RUN_FAILURE_MESSAGES[run.error.code]}</p>
+        )}
       </div>
-      {(run.status === 'running' || run.status === 'writing') && run.retry && (
+      {(run.status === "running" || run.status === "writing") && run.retry && (
         <p>{retryMessage(run.retry)}</p>
       )}
-      {(run.status === 'writing' || run.status === 'done') && run.stoppedAtLimit && (
-        <p>
-          Stopped at the {LIMIT_NAMES[run.stoppedAtLimit]}, so the Report covers what was gathered by
-          then.
-        </p>
-      )}
+      {(run.status === "writing" || run.status === "done") &&
+        run.stoppedAtLimit && (
+          <p>
+            Stopped at the {LIMIT_NAMES[run.stoppedAtLimit]}, so the Report
+            covers what was gathered by then.
+          </p>
+        )}
       {isActive(run) && <RunControls run={run} />}
-      {canResume(run) && <ResumeControl run={run} />}
+      {canResume(run) && (!runIsActive || isActive(run)) && (
+        <ResumeControl run={run} />
+      )}
       <ErrorBoundary fallback={<SectionFailed />}>
         <StepList run={run} />
       </ErrorBoundary>
-      {run.status === 'done' && (
+      {run.status === "done" && (
         <p>
-          <a href={`../report/index.html?run=${encodeURIComponent(run.id)}`} target="_blank" rel="noopener noreferrer">
+          <a
+            href={`../report/index.html?run=${encodeURIComponent(run.id)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             Open full report (opens in new tab)
           </a>
         </p>
       )}
-      {(run.status === 'writing' || run.status === 'done') && <Report run={run} />}
+      {(run.status === "writing" || run.status === "done") && (
+        <Report run={run} />
+      )}
     </section>
   );
 }
@@ -128,8 +171,8 @@ function RunControls({ run }: { run: Run }) {
   const titleId = useId();
   return (
     <div>
-      {run.status === 'running' && (
-        <button type="button" onClick={() => sendCommand({ type: 'writeNow' })}>
+      {run.status === "running" && (
+        <button type="button" onClick={() => sendCommand({ type: "writeNow" })}>
           Write report now
         </button>
       )}
@@ -138,12 +181,15 @@ function RunControls({ run }: { run: Run }) {
       </button>
       <dialog ref={dialog} aria-labelledby={titleId}>
         <h2 id={titleId}>Cancel this Run?</h2>
-        <p>Cancelling will discard what has been gathered so far. No Report will be written.</p>
+        <p>
+          Cancelling will discard what has been gathered so far. No Report will
+          be written.
+        </p>
         <button
           type="button"
           onClick={() => {
             dialog.current?.close();
-            sendCommand({ type: 'cancel' });
+            sendCommand({ type: "cancel" });
           }}
         >
           Discard and cancel
@@ -159,19 +205,25 @@ function RunControls({ run }: { run: Run }) {
 // Resume is offered only where it can help: after a browser restart, or after
 // a failure that retrying may get past (ADR 0008).
 function canResume(run: Run): boolean {
-  return run.status === 'interrupted' || (run.status === 'failed' && run.error.retryable);
+  return (
+    run.status === "interrupted" ||
+    (run.status === "failed" && run.error.retryable)
+  );
 }
 
 function ResumeControl({ run }: { run: Run }) {
   return (
     <div>
-      {run.status === 'interrupted' && (
+      {run.status === "interrupted" && (
         <p>
-          This Run stopped when the browser or the extension restarted. Resume to continue from
-          where it stopped.
+          This Run stopped when the browser or the extension restarted. Resume
+          to continue from where it stopped.
         </p>
       )}
-      <button type="button" onClick={() => sendCommand({ type: 'resume', runId: run.id })}>
+      <button
+        type="button"
+        onClick={() => sendCommand({ type: "resume", runId: run.id })}
+      >
         Resume
       </button>
     </div>
@@ -181,7 +233,7 @@ function ResumeControl({ run }: { run: Run }) {
 function StepList({ run }: { run: Run }) {
   return (
     <>
-      {run.status === 'running' && (
+      {run.status === "running" && (
         <>
           <Progress run={run} />
           <SlowStepMessage run={run} />
@@ -191,7 +243,7 @@ function StepList({ run }: { run: Run }) {
         {run.steps.map((step, index) => (
           <li key={index}>
             <p>{stepLabel(step)}</p>
-            {step.status === 'failed' && (
+            {step.status === "failed" && (
               <p>
                 <span aria-hidden="true">✕ </span>
                 {failureText[step.failure.code]}
@@ -217,15 +269,17 @@ function StepNote({ note }: { note: string | undefined }) {
 }
 
 const failureText: Record<StepFailureCode, string> = {
-  page_blocked: 'Blocked: the site refused access',
-  page_timeout: 'Timed out: the site took too long to respond',
-  extraction_empty: 'Empty: no readable text on the page',
-  url_not_allowed: 'Not allowed: URL wasn’t in the search results',
-  search_unavailable: 'Search unavailable: the search could not be reached',
+  page_blocked: "Blocked: the site refused access",
+  page_timeout: "Timed out: the site took too long to respond",
+  extraction_empty: "Empty: no readable text on the page",
+  url_not_allowed: "Not allowed: URL wasn’t in the search results",
+  search_unavailable: "Search unavailable: the search could not be reached",
 };
 
 function Progress({ run }: { run: Run }) {
-  const pages = run.steps.filter((step) => step.action.name === 'open_page').length;
+  const pages = run.steps.filter(
+    (step) => step.action.name === "open_page",
+  ).length;
   const { maxSteps, maxPages } = limitsOf(useStoredValue(LIMITS_KEY, isLimits));
   return (
     <p>
@@ -240,7 +294,7 @@ function Progress({ run }: { run: Run }) {
 function lastProgressAt(run: Run): number {
   const last = run.steps.at(-1);
   if (!last) return run.createdAt;
-  return last.status === 'pending' ? last.startedAt : last.finishedAt;
+  return last.status === "pending" ? last.startedAt : last.finishedAt;
 }
 
 function SlowStepMessage({ run }: { run: Run }) {
@@ -263,13 +317,13 @@ function SlowStepMessage({ run }: { run: Run }) {
 
 function stepLabel(step: Step): string {
   switch (step.action.name) {
-    case 'search':
+    case "search":
       return `Searching: ${step.action.query}`;
-    case 'open_page': {
+    case "open_page": {
       // The page's title is only known once it has been read.
       return `Reading: ${pageOf(step)?.title ?? step.action.url}`;
     }
-    case 'finish':
-      return 'Finished researching';
+    case "finish":
+      return "Finished researching";
   }
 }
