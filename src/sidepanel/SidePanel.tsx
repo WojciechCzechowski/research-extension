@@ -129,58 +129,60 @@ export function SidePanel() {
           </div>
         )}
       </header>
-      <StatusAnnouncer run={latestRun} />
-      {view !== "research" && <FailureWhileAway run={latestRun} />}
-      {view === "settings" && (
-        <SettingsView onBack={() => backToResearch("gear")} />
-      )}
-      {view === "history" && (
-        <ErrorBoundary fallback={<SectionFailed />}>
-          <History
-            openedId={openedId}
-            onOpen={(id) => {
-              // The latest Run is shown as itself, so "Back to the latest
-              // Run" is only offered for an older one.
-              setOpenedId(id === latestRunId ? undefined : id);
-              backToResearch("run");
-            }}
-            onBack={() => backToResearch("history")}
-          />
-        </ErrorBoundary>
-      )}
-      {view === "research" && (
-        <>
+      <div className="panel-content">
+        <StatusAnnouncer run={latestRun} />
+        {view !== "research" && <FailureWhileAway run={latestRun} />}
+        {view === "settings" && (
+          <SettingsView onBack={() => backToResearch("gear")} />
+        )}
+        {view === "history" && (
           <ErrorBoundary fallback={<SectionFailed />}>
-            <KeyProblemNotice />
-          </ErrorBoundary>
-          <ErrorBoundary fallback={<SectionFailed />}>
-            <QuestionForm runIsActive={runIsActive} />
-          </ErrorBoundary>
-          {openedId !== undefined && (
-            <button
-              type="button"
-              className="button ghost back-to-latest"
-              onClick={() => {
-                focusOnReturn.current = undefined;
-                setOpenedId(undefined);
-                heading.current?.focus();
+            <History
+              openedId={openedId}
+              onOpen={(id) => {
+                // The latest Run is shown as itself, so "Back to the latest
+                // Run" is only offered for an older one.
+                setOpenedId(id === latestRunId ? undefined : id);
+                backToResearch("run");
               }}
-            >
-              <Icon name="back" size={16} />
-              Back to the latest Run
-            </button>
-          )}
-          {openedId !== undefined && !run && (
-            <p className="notice danger">This run can't be displayed</p>
-          )}
-          {run && <RunView run={run} runIsActive={runIsActive} />}
-          {openedId === undefined && latestRunId === undefined && (
-            <p className="hint empty-state">
-              Ask a question and start a Run. Its Steps and Report appear here.
-            </p>
-          )}
-        </>
-      )}
+              onBack={() => backToResearch("history")}
+            />
+          </ErrorBoundary>
+        )}
+        {view === "research" && (
+          <>
+            <ErrorBoundary fallback={<SectionFailed />}>
+              <KeyProblemNotice />
+            </ErrorBoundary>
+            <ErrorBoundary fallback={<SectionFailed />}>
+              <QuestionForm runIsActive={runIsActive} />
+            </ErrorBoundary>
+            {openedId !== undefined && (
+              <button
+                type="button"
+                className="button ghost back-to-latest"
+                onClick={() => {
+                  focusOnReturn.current = undefined;
+                  setOpenedId(undefined);
+                  heading.current?.focus();
+                }}
+              >
+                <Icon name="back" size={16} />
+                Back to the latest Run
+              </button>
+            )}
+            {openedId !== undefined && !run && (
+              <p className="notice danger">This run can't be displayed</p>
+            )}
+            {run && <RunView run={run} runIsActive={runIsActive} />}
+            {openedId === undefined && latestRunId === undefined && (
+              <p className="hint empty-state">
+                Ask a question and start a Run. Its Steps and Report appear here.
+              </p>
+            )}
+          </>
+        )}
+      </div>
     </main>
   );
 }

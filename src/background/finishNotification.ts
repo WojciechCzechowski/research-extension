@@ -7,7 +7,7 @@ export interface Notifier {
   show(notification: { id: string; title: string; message: string }): void;
 }
 
-// Whether the side panel is open at this moment.
+// Whether the panel is open at this moment.
 export interface PanelPresence {
   isOpen(): Promise<boolean>;
 }
@@ -53,13 +53,22 @@ export function withFinishNotification(
   };
 }
 
-// The side panel is open when the browser has a side panel context. Asked of
-// the browser each time, so nothing here can fall out of step (ADR 0007).
-// Any open side panel counts, in any window: one Run is active at a time.
-export function createPanelPresence(runtime: {
-  getContexts(filter: { contextTypes: Array<'SIDE_PANEL'> }): Promise<unknown[]>;
-}): PanelPresence {
+// The panel is open when the browser has a context showing the panel page: the
+// side panel, or a tab where the browser has no side panel (ticket 26). Asked
+// of the browser each time, so nothing here can fall out of step (ADR 0007).
+// Any open panel counts, in any window: one Run is active at a time.
+export function createPanelPresence(
+  runtime: {
+    getContexts(filter: {
+      contextTypes: Array<'SIDE_PANEL' | 'TAB'>;
+      documentUrls: string[];
+    }): Promise<unknown[]>;
+  },
+  panelUrl: string,
+): PanelPresence {
   return {
-    isOpen: async () => (await runtime.getContexts({ contextTypes: ['SIDE_PANEL'] })).length > 0,
+    isOpen: async () =>
+      (await runtime.getContexts({ contextTypes: ['SIDE_PANEL', 'TAB'], documentUrls: [panelUrl] }))
+        .length > 0,
   };
 }

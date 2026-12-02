@@ -79,10 +79,23 @@ describe('Finish notification', () => {
     expect(shown).toHaveLength(2);
   });
 
-  it('asks the browser whether a side panel is open', async () => {
+  it('asks the browser whether the panel page is open, in a side panel or a tab', async () => {
     let contexts: unknown[] = [{}];
-    const presence = createPanelPresence({ getContexts: async () => contexts });
+    const filters: unknown[] = [];
+    const presence = createPanelPresence(
+      {
+        getContexts: async (filter) => {
+          filters.push(filter);
+          return contexts;
+        },
+      },
+      'chrome-extension://id/panel.html',
+    );
     expect(await presence.isOpen()).toBe(true);
+    expect(filters[0]).toEqual({
+      contextTypes: ['SIDE_PANEL', 'TAB'],
+      documentUrls: ['chrome-extension://id/panel.html'],
+    });
     contexts = [];
     expect(await presence.isOpen()).toBe(false);
   });
