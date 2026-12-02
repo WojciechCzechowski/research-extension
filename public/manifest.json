@@ -14,5 +14,5 @@
     "service_worker": "service-worker.js",
     "type": "module"
   },
-  "permissions": ["sidePanel", "storage", "alarms"]
+  "permissions": ["sidePanel", "storage", "alarms", "notifications"]
 }

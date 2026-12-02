@@ -8,6 +8,7 @@ import {
 } from '../shared/settings';
 import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
+import { createPanelPresence, withFinishNotification } from './finishNotification';
 import { createKeepAlive, KEEP_ALIVE_ALARM } from './keepAlive';
 import { createMockAgent } from './mock/mockAgent';
 import { createMockWeb } from './mock/mockWeb';
@@ -25,7 +26,41 @@ async function chosenLimits() {
   return limitsOf((await chrome.storage.local.get(LIMITS_KEY))[LIMITS_KEY]);
 }
 
-const store = createStorageStore(chrome.storage.local);
+const panel = createPanelPresence(chrome.runtime);
+
+// A Run that ends while the panel is closed shows a notification; clicking it
+// opens the side panel (ticket 19).
+const store = withFinishNotification(
+  createStorageStore(chrome.storage.local),
+  {
+    show: ({ id, title, message }) =>
+      void chrome.notifications
+        .create(id, {
+          type: 'basic',
+          iconUrl: chrome.runtime.getURL('icon-128.png'),
+          title,
+          message,
+        })
+        .catch((error: unknown) => console.error('Could not show the notification', error)),
+  },
+  panel,
+);
+// The window to open the panel in is tracked ahead of time, so the click can
+// open it at once and keep the user gesture.
+let focusedWindowId: number | undefined;
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) focusedWindowId = windowId;
+});
+chrome.notifications.onClicked.addListener((id) => {
+  void chrome.notifications.clear(id);
+  const open = (windowId: number) => chrome.sidePanel.open({ windowId });
+  (focusedWindowId !== undefined
+    ? open(focusedWindowId)
+    : chrome.windows
+        .getLastFocused({ windowTypes: ['normal'] })
+        .then((window) => (window.id === undefined ? undefined : open(window.id)))
+  )?.catch((error: unknown) => console.error('Could not open the side panel', error));
+});
 
 // Mock mode is the only mode until own-key mode arrives (tickets 13–15).
 const engine = createRunEngine({

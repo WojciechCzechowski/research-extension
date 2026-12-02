@@ -4,9 +4,9 @@
 
 **Blocked by:** 05 (Streaming Report)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A notification is shown only when the panel is closed at the moment the Run ends
-- [ ] The text says how the Run ended in plain language
-- [ ] Clicking the notification opens the side panel
-- [ ] Seam 1 test with a fake notifier: shown when the panel is closed, not shown when it is open
+- [x] A notification is shown only when the panel is closed at the moment the Run ends
+- [x] The text says how the Run ended in plain language
+- [x] Clicking the notification opens the side panel
+- [x] Seam 1 test with a fake notifier: shown when the panel is closed, not shown when it is open
