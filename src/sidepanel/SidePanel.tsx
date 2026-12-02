@@ -360,11 +360,12 @@ function RunView({ run, runIsActive }: { run: Run; runIsActive: boolean }) {
           </button>
         )}
         {/* Focus is never moved for the user; this lets them go when they
-            choose (ADR 0011). */}
+            choose (ADR 0011). A sighted user sees the Report right below, so
+            it shows only when a keyboard reaches it, like a skip link. */}
         {hasReport && (
           <button
             type="button"
-            className="button"
+            className="button skip-link"
             onClick={() => document.getElementById(reportId)?.focus()}
           >
             Go to report

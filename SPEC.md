@@ -89,7 +89,7 @@ It works in two modes:
 49. As a screen-reader user, I want short phase updates announced ("Searching", "Reading page 3 of 8", "Writing report"), so that I know progress without being flooded by every Note.
 50. As a screen-reader user, I want the Report announced once when it's ready ("Report ready, 6 sources") rather than read out as it streams, so that I can read it when I choose.
 51. As a screen-reader user, I want fatal errors announced immediately, so that I know action is needed.
-52. As a screen-reader user, I want focus never moved for me, with a "Go to report" control instead, so that I'm not pulled away from what I'm doing.
+52. As a screen-reader user, I want focus never moved for me, with a "Go to report" control instead (shown when keyboard focus reaches it, like a skip link), so that I'm not pulled away from what I'm doing.
 53. As a screen-reader user, I want Citations announced with their source's title, so that "[3]" is meaningful.
 54. As a screen-reader user, I want the Report's headings in a correct hierarchy and its language declared, so that I can navigate by heading and hear correct pronunciation.
 55. As a keyboard user, I want every control reachable and operable by keyboard, with a visible focus ring, so that I can use everything without a mouse.
