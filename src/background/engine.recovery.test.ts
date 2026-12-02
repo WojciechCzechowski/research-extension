@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Action } from '../shared/contract';
 import { RUN_SCHEMA_VERSION, type Run } from '../shared/run';
 import { createMemoryStorageArea } from '../test/memoryStorageArea';
-import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock } from '../test/fakes';
+import { fakeWeb, inMemoryStore, onlineNetwork, scriptedAgent, testClock, toggleableNetwork } from '../test/fakes';
 import { createRunEngine } from './engine';
 import type { Agent, Store, Web } from './interfaces';
 import { recoverOnStart } from './recovery';
@@ -133,7 +133,7 @@ describe('Recovery after the service worker stops', () => {
     expect(await store.getRun(runId)).toMatchObject({ status: 'done' });
   });
 
-  it('leaves a paused Run, and a Run that is over, as they are', async () => {
+  it('leaves a paused Run as it is while the browser is still offline', async () => {
     const store = inMemoryStore();
     const paused: Run = {
       schemaVersion: RUN_SCHEMA_VERSION,
@@ -147,7 +147,13 @@ describe('Recovery after the service worker stops', () => {
     await store.addRun(paused);
     const { agent } = scriptedAgent([], []);
 
-    await engineOn(store, agent).continueActiveRun();
+    await createRunEngine({
+      agent,
+      web,
+      store,
+      clock: testClock(),
+      network: toggleableNetwork(false),
+    }).continueActiveRun();
 
     expect(await store.getRun('r1')).toEqual(paused);
   });

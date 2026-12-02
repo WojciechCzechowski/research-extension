@@ -105,6 +105,16 @@ export function manualClock(start = 0) {
 
 export const onlineNetwork: Network = { isOnline: () => true };
 
+// A Network the test switches on and off.
+export function toggleableNetwork(online = true): Network & { setOnline(online: boolean): void } {
+  return {
+    isOnline: () => online,
+    setOnline(next) {
+      online = next;
+    },
+  };
+}
+
 export function inMemoryStore(area: StorageArea = createMemoryStorageArea()): Store {
   return createStorageStore(area);
 }
