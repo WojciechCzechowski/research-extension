@@ -87,7 +87,7 @@ describe('SidePanel', () => {
 
     render(<SidePanel />);
 
-    const steps = await screen.findByRole('list', { name: 'Steps' });
+    const steps = await screen.findByRole('log', { name: 'Steps' });
     expect(stepLabels(steps)).toEqual(['Searching: tidal power output', `Reading: ${PAGE_URL}`]);
     fireEvent.change(screen.getByRole('textbox', { name: 'Research question' }), {
       target: { value: 'Another question' },
@@ -139,7 +139,7 @@ describe('SidePanel', () => {
 
     const report = await screen.findByRole('region', { name: 'Report' });
     expect(report.textContent).toContain('Tidal plants produce modest amounts of energy.');
-    const steps = screen.getByRole('list', { name: 'Steps' });
+    const steps = screen.getByRole('log', { name: 'Steps' });
     expect(stepLabels(steps)).toEqual([
       'Searching: tidal power output',
       'Reading: Tidal power - Encyclopedia',
@@ -200,7 +200,7 @@ describe('SidePanel', () => {
 
       render(<SidePanel />);
 
-      const items = within(await screen.findByRole('list', { name: 'Steps' })).getAllByRole(
+      const items = within(await screen.findByRole('log', { name: 'Steps' })).getAllByRole(
         'listitem',
       );
       expect(items[0]?.textContent).toContain('Two results; the first looks best.');
@@ -215,7 +215,7 @@ describe('SidePanel', () => {
 
       render(<SidePanel />);
 
-      const steps = await screen.findByRole('list', { name: 'Steps' });
+      const steps = await screen.findByRole('log', { name: 'Steps' });
       const failed = within(steps).getAllByRole('listitem')[1];
       expect(failed?.textContent).toContain('✕ Blocked: the site refused access');
       expect(failed?.textContent).toContain(PAGE_URL);
@@ -238,7 +238,7 @@ describe('SidePanel', () => {
 
       render(<SidePanel />);
 
-      const steps = await screen.findByRole('list', { name: 'Steps' });
+      const steps = await screen.findByRole('log', { name: 'Steps' });
       const refused = within(steps).getAllByRole('listitem')[1];
       expect(refused?.textContent).toContain('✕ Not allowed: URL wasn’t in the search results');
       expect(refused?.textContent).toContain(attacker);
@@ -266,7 +266,7 @@ describe('SidePanel', () => {
       const message = /Taking longer than usual\. You can wait or write the report now/;
 
       render(<SidePanel />);
-      await screen.findByRole('list', { name: 'Steps' });
+      await screen.findByRole('log', { name: 'Steps' });
       expect(screen.queryByText(message)).toBeNull();
 
       await act(async () => {

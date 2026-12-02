@@ -9,10 +9,11 @@ type ReportRun = RunOf<'writing' | 'done'>;
 // The Report and its Sources, as it streams and once it is done. It is busy
 // while streaming and never announced word by word (ADR 0011). If it can't be
 // rendered, its plain text is shown with a Copy button instead.
-export function Report({ run }: { run: ReportRun }) {
+// `id` names the Report's region, which can take focus for "Go to report".
+export function Report({ run, id }: { run: ReportRun; id?: string }) {
   return (
-    <ErrorBoundary fallback={<PlainReport run={run} />}>
-      <RenderedReport run={run} />
+    <ErrorBoundary fallback={<PlainReport run={run} id={id} />}>
+      <RenderedReport run={run} id={id} />
     </ErrorBoundary>
   );
 }
@@ -27,7 +28,7 @@ function useLinkIds() {
 }
 type LinkIds = ReturnType<typeof useLinkIds>;
 
-function RenderedReport({ run }: { run: ReportRun }) {
+function RenderedReport({ run, id }: { run: ReportRun; id: string | undefined }) {
   const ids = useLinkIds();
   // The Report's headings nest under the region's h2 "Report".
   const { blocks, cited } = useMemo(() => parseReport(run.report, 3), [run.report]);
@@ -37,7 +38,7 @@ function RenderedReport({ run }: { run: ReportRun }) {
 
   return (
     <>
-      <ReportRegion run={run}>
+      <ReportRegion run={run} id={id}>
         {blocks.map((block, index) => renderBlock(block, index, renderContent))}
       </ReportRegion>
       <SourcesList sources={sources} cited={cited} ids={ids} />
@@ -47,10 +48,21 @@ function RenderedReport({ run }: { run: ReportRun }) {
 
 // The region's language is the Report's (ADR 0004); its heading is part of the
 // panel, so it stays in the UI's language.
-function ReportRegion({ run, children }: { run: ReportRun; children: ReactNode }) {
+function ReportRegion({
+  run,
+  id,
+  children,
+}: {
+  run: ReportRun;
+  id: string | undefined;
+  children: ReactNode;
+}) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} aria-busy={run.status === 'writing'} lang={run.language}>
+    <section
+      id={id}
+      tabIndex={id === undefined ? undefined : -1}
+      aria-labelledby={headingId} aria-busy={run.status === 'writing'} lang={run.language}>
       <h2 id={headingId} lang="en">
         Report
       </h2>
@@ -180,7 +192,7 @@ function SourcesList({ sources, cited, ids }: { sources: Source[]; cited: Set<nu
 }
 
 // Shown when the Report can't be rendered, so the user still gets the text.
-function PlainReport({ run }: { run: ReportRun }) {
+function PlainReport({ run, id }: { run: ReportRun; id: string | undefined }) {
   const [copied, setCopied] = useState<'yes' | 'failed' | undefined>();
   const copy = () => {
     navigator.clipboard.writeText(run.report).then(
@@ -190,7 +202,7 @@ function PlainReport({ run }: { run: ReportRun }) {
   };
 
   return (
-    <ReportRegion run={run}>
+    <ReportRegion run={run} id={id}>
       <p lang="en">The Report could not be formatted, so here is its plain text.</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{run.report}</p>
       <button type="button" lang="en" onClick={copy}>
