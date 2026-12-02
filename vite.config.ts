@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 // Plain multi-entry build, no extension plugin (SPEC.md, "Platform and stack").
 // Each entry is a page or script that the manifest points at. The service worker
@@ -28,5 +28,8 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
+    // Parallel Claude Code sessions keep their own checkouts here; their tests
+    // are not this checkout's tests.
+    exclude: [...configDefaults.exclude, '.claude/**'],
   },
 }));
