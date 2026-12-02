@@ -38,6 +38,7 @@ import {
   UNAVAILABLE_MOCK_SCENARIOS,
 } from '../shared/settings';
 import { useStoredValue } from '../shared/useStoredValue';
+import { Icon } from './Icon';
 import { ErrorBoundary, SectionFailed } from './ErrorBoundary';
 
 // Settings are not Runs, so the panel writes them itself; the service worker
@@ -56,13 +57,15 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return (
-    <section aria-labelledby={headingId}>
-      <h2 id={headingId} ref={heading} tabIndex={-1}>
-        Settings
-      </h2>
-      <button type="button" onClick={onBack}>
-        Back
-      </button>
+    <section aria-labelledby={headingId} className="view">
+      <div className="view-header">
+        <button type="button" aria-label="Back" className="icon-button" onClick={onBack}>
+          <Icon name="back" />
+        </button>
+        <h2 id={headingId} ref={heading} tabIndex={-1}>
+          Settings
+        </h2>
+      </div>
       <ErrorBoundary fallback={<SectionFailed />}>
         <Settings />
       </ErrorBoundary>
@@ -75,25 +78,29 @@ function Settings() {
   const modeHintId = useId();
   return (
     <>
-      <fieldset aria-describedby={modeHintId}>
-        <legend>Mode</legend>
-        {modes.map((option) => (
-          <label key={option}>
-            <input
-              type="radio"
-              name="mode"
-              value={option}
-              checked={mode === option}
-              onChange={() => save({ [MODE_KEY]: option }, 'the mode')}
-            />
-            {MODE_NAMES[option]}
-          </label>
-        ))}
-      </fieldset>
-      <p id={modeHintId}>
-        Mock mode plays a scripted Run. Own key mode uses your Anthropic API key for real research.
-      </p>
-      {mode === 'mock' ? <MockScenario /> : <OwnKeySettings />}
+      <div className="card settings-section">
+        <fieldset aria-describedby={modeHintId}>
+          <legend>Mode</legend>
+          <div className="segmented">
+            {modes.map((option) => (
+              <label key={option}>
+                <input
+                  type="radio"
+                  name="mode"
+                  value={option}
+                  checked={mode === option}
+                  onChange={() => save({ [MODE_KEY]: option }, 'the mode')}
+                />
+                {MODE_NAMES[option]}
+              </label>
+            ))}
+          </div>
+          <p id={modeHintId} className="hint">
+            Mock mode plays a scripted Run. Own key mode uses your Anthropic API key for real research.
+          </p>
+        </fieldset>
+        {mode === 'mock' ? <MockScenario /> : <OwnKeySettings />}
+      </div>
       <LimitsForm />
       <ExcludedDomainsForm />
     </>
@@ -104,7 +111,7 @@ function MockScenario() {
   const scenario = mockScenarioOf(useStoredValue(MOCK_SCENARIO_KEY, isMockScenario));
   const hintId = useId();
   return (
-    <div>
+    <div className="field">
       <label htmlFor="mock-scenario">Mock scenario</label>
       <select
         id="mock-scenario"
@@ -122,7 +129,9 @@ function MockScenario() {
           );
         })}
       </select>
-      <p id={hintId}>A new scenario applies from the next Run.</p>
+      <p id={hintId} className="hint">
+        A new scenario applies from the next Run.
+      </p>
     </div>
   );
 }
@@ -131,9 +140,10 @@ function OwnKeySettings() {
   const model = modelOf(useStoredValue(MODEL_KEY, isModel));
   const modelHintId = useId();
   return (
-    <div>
+    <>
       <ApiKeyForm />
-      <label htmlFor="model">Model</label>
+      <div className="field">
+        <label htmlFor="model">Model</label>
       <select
         id="model"
         value={model}
@@ -146,8 +156,11 @@ function OwnKeySettings() {
           </option>
         ))}
       </select>
-      <p id={modelHintId}>Sonnet 5.5 and Haiku 5.5 cost less than Opus 5.5, so they save money on your own key.</p>
-    </div>
+        <p id={modelHintId} className="hint">
+          Sonnet 5.5 and Haiku 5.5 cost less than Opus 5.5, so they save money on your own key.
+        </p>
+      </div>
+    </>
   );
 }
 
@@ -159,10 +172,13 @@ function Field({
   label,
   hint,
   error,
+  hideLabel = false,
   children,
 }: {
   id: string;
   label: string;
+  // For a field that is the only one under a heading saying the same.
+  hideLabel?: boolean;
   hint?: string;
   error?: string;
   children: (props: {
@@ -175,12 +191,18 @@ function Field({
   const errorId = `${id}-error`;
   const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(' ') || undefined;
   return (
-    <div>
-      <label htmlFor={id}>{label}</label>
+    <div className="field">
+      <label htmlFor={id} className={hideLabel ? 'visually-hidden' : undefined}>
+        {label}
+      </label>
       {children({ id, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy })}
-      {hint && <p id={hintId}>{hint}</p>}
+      {hint && (
+        <p id={hintId} className="hint">
+          {hint}
+        </p>
+      )}
       {error && (
-        <p id={errorId} role="alert">
+        <p id={errorId} role="alert" className="field-error">
           {error}
         </p>
       )}
@@ -215,7 +237,7 @@ function ApiKeyForm() {
   };
 
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} className="view">
       <Field
         id={`${fieldId}-key`}
         label="Anthropic API key"
@@ -236,21 +258,27 @@ function ApiKeyForm() {
           />
         )}
       </Field>
-      <label>
-        <input
-          type="checkbox"
-          checked={remembered}
-          onChange={(event) => setRemember(event.target.checked)}
-        />
-        Remember key on this device
-      </label>
-      <p>Without this, the key is forgotten when you close the browser.</p>
-      <button type="submit">Save key</button>
-      {status?.saved && (
-        <button type="button" onClick={() => void removeApiKey()}>
-          Remove key
+      <div className="field">
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={remembered}
+            onChange={(event) => setRemember(event.target.checked)}
+          />
+          Remember key on this device
+        </label>
+        <p className="hint">Without this, the key is forgotten when you close the browser.</p>
+      </div>
+      <div className="button-row">
+        <button type="submit" className="button primary">
+          Save key
         </button>
-      )}
+        {status?.saved && (
+          <button type="button" className="button danger" onClick={() => void removeApiKey()}>
+            Remove key
+          </button>
+        )}
+      </div>
     </form>
   );
 }
@@ -314,29 +342,39 @@ function LimitsFields({
   };
 
   return (
-    <form onSubmit={submit} aria-label="Limits">
+    <form onSubmit={submit} aria-label="Limits" className="card settings-section">
       <h3>Limits</h3>
-      {LIMIT_FIELDS.map(({ name, label, range }) => (
-        <Field
-          key={name}
-          id={`${baseId}-${name}`}
-          label={label}
-          hint={`${range.min} to ${range.max}`}
-          error={errors[name]}
-        >
-          {(props) => (
-            <input
-              {...props}
-              type="text"
-              inputMode="numeric"
-              value={draft[name]}
-              onChange={(event) => setDraft({ ...draft, [name]: event.target.value })}
-            />
-          )}
-        </Field>
-      ))}
-      <button type="submit">Save limits</button>
-      {saved && <p role="status">Limits saved. They apply from the next Run.</p>}
+      <div className="field-grid">
+        {LIMIT_FIELDS.map(({ name, label, range }) => (
+          <Field
+            key={name}
+            id={`${baseId}-${name}`}
+            label={label}
+            hint={`${range.min} to ${range.max}`}
+            error={errors[name]}
+          >
+            {(props) => (
+              <input
+                {...props}
+                type="text"
+                inputMode="numeric"
+                value={draft[name]}
+                onChange={(event) => setDraft({ ...draft, [name]: event.target.value })}
+              />
+            )}
+          </Field>
+        ))}
+      </div>
+      <div className="button-row">
+        <button type="submit" className="button primary">
+          Save limits
+        </button>
+      </div>
+      {saved && (
+        <p role="status" className="notice success">
+          Limits saved. They apply from the next Run.
+        </p>
+      )}
     </form>
   );
 }
@@ -381,11 +419,12 @@ function ExcludedDomainsFields({
   };
 
   return (
-    <form onSubmit={submit} aria-label="Excluded domains">
+    <form onSubmit={submit} aria-label="Excluded domains" className="card settings-section">
       <h3>Excluded domains</h3>
       <Field
         id={fieldId}
         label="Excluded domains"
+        hideLabel
         hint="One domain per line. Pages from these sites, and their subdomains, are never opened in a tab where you are logged in."
         error={error}
       >
@@ -393,19 +432,28 @@ function ExcludedDomainsFields({
           <textarea {...props} rows={8} value={text} onChange={(event) => setText(event.target.value)} />
         )}
       </Field>
-      <button type="submit">Save domains</button>
-      <button
-        type="button"
-        onClick={() => {
-          setError(undefined);
-          setText(DEFAULT_EXCLUDED_DOMAINS.join('\n'));
-          setSaved(false);
-          void store(DEFAULT_EXCLUDED_DOMAINS);
-        }}
-      >
-        Reset to defaults
-      </button>
-      {saved && <p role="status">Excluded domains saved.</p>}
+      <div className="button-row">
+        <button type="submit" className="button primary">
+          Save domains
+        </button>
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            setError(undefined);
+            setText(DEFAULT_EXCLUDED_DOMAINS.join('\n'));
+            setSaved(false);
+            void store(DEFAULT_EXCLUDED_DOMAINS);
+          }}
+        >
+          Reset to defaults
+        </button>
+      </div>
+      {saved && (
+        <p role="status" className="notice success">
+          Excluded domains saved.
+        </p>
+      )}
     </form>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { isRun, runKey, type Run } from '../shared/run';
 import { useStoredValue } from '../shared/useStoredValue';
+import { Icon } from '../sidepanel/Icon';
 import { Report } from '../sidepanel/Report';
 import { markdownFileName, reportToMarkdown } from './reportMarkdown';
 
@@ -17,7 +18,10 @@ export function ReportPage({ runId }: { runId: string | null }) {
 
   return (
     <main>
-      <h1>Deep Research</h1>
+      <h1 className="app-title">
+        <Icon name="logo" />
+        Deep Research
+      </h1>
       {run === undefined ? <NotFound /> : <RunReport run={run} />}
     </main>
   );
@@ -36,7 +40,7 @@ function RunReport({ run }: { run: Run }) {
     return (
       <>
         <p className="report-question">{run.question}</p>
-        <p role="status">This Run has no Report to show.</p>
+        <p role="status" className="hint">This Run has no Report to show.</p>
       </>
     );
   }
@@ -44,7 +48,7 @@ function RunReport({ run }: { run: Run }) {
     <>
       <p className="report-question">{run.question}</p>
       {run.status === 'writing' ? (
-        <p role="status">Writing report…</p>
+        <p role="status" className="badge active">Writing report…</p>
       ) : (
         <Actions run={run} />
       )}
@@ -74,13 +78,13 @@ function Actions({ run }: { run: Extract<Run, { status: 'done' }> }) {
 
   return (
     <div className="report-actions">
-      <button type="button" onClick={() => window.print()}>
+      <button type="button" className="button" onClick={() => window.print()}>
         Save as PDF
       </button>
-      <button type="button" onClick={download}>
+      <button type="button" className="button" onClick={download}>
         Download Markdown
       </button>
-      {failed && <p role="alert">Could not download the Report as Markdown.</p>}
+      {failed && <p role="alert" className="notice danger">Could not download the Report as Markdown.</p>}
     </div>
   );
 }

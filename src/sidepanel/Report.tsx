@@ -62,8 +62,12 @@ function ReportRegion({
     <section
       id={id}
       tabIndex={id === undefined ? undefined : -1}
-      aria-labelledby={headingId} aria-busy={run.status === 'writing'} lang={run.language}>
-      <h2 id={headingId} lang="en">
+      className="report"
+      aria-labelledby={headingId}
+      aria-busy={run.status === 'writing'}
+      lang={run.language}
+    >
+      <h2 id={headingId} lang="en" className="section-title">
         Report
       </h2>
       {children}
@@ -159,7 +163,9 @@ function SourcesList({ sources, cited, ids }: { sources: Source[]; cited: Set<nu
   if (sources.length === 0) return null;
   return (
     <section aria-labelledby={headingId} className="sources">
-      <h2 id={headingId}>Sources</h2>
+      <h2 id={headingId} className="section-title">
+        Sources
+      </h2>
       <ol>
         {sources.map((source) => (
           <li key={source.number} id={ids.source(source.number)} value={source.number}>
@@ -170,11 +176,10 @@ function SourcesList({ sources, cited, ids }: { sources: Source[]; cited: Set<nu
               aria-label={`${source.title} (opens in new tab)`}
             >
               {source.title} <span aria-hidden="true">↗</span>
-            </a>{' '}
-            <span className="source-domain">{domainOf(source.url)}</span>
-            {cited.has(source.number) && (
-              <>
-                {' '}
+            </a>
+            <span className="source-meta">
+              <span className="source-domain">{domainOf(source.url)}</span>
+              {cited.has(source.number) && (
                 <a
                   href={`#${ids.citation(source.number)}`}
                   className="back-link"
@@ -182,8 +187,8 @@ function SourcesList({ sources, cited, ids }: { sources: Source[]; cited: Set<nu
                 >
                   Back to citation
                 </a>
-              </>
-            )}
+              )}
+            </span>
           </li>
         ))}
       </ol>
@@ -205,7 +210,7 @@ function PlainReport({ run, id }: { run: ReportRun; id: string | undefined }) {
     <ReportRegion run={run} id={id}>
       <p lang="en">The Report could not be formatted, so here is its plain text.</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{run.report}</p>
-      <button type="button" lang="en" onClick={copy}>
+      <button type="button" lang="en" className="button" onClick={copy}>
         Copy
       </button>
       <span role="status" lang="en">
