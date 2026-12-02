@@ -7,6 +7,23 @@ import { useEffect, useState } from 'react';
 
 export const API_KEY_KEY = 'apiKey';
 export const REMEMBER_KEY_KEY = 'rememberApiKey';
+// Set by the service worker when a Run fails with `auth_failed`, so the panel
+// can say what went wrong next to the key field. Saving or removing a key
+// clears it. Kept in chrome.storage.local; it never holds the key itself.
+export const KEY_PROBLEM_KEY = 'apiKeyProblem';
+
+export const keyProblems = ['missing', 'rejected'] as const;
+export type KeyProblem = (typeof keyProblems)[number];
+export function isKeyProblem(value: unknown): value is KeyProblem {
+  return keyProblems.some((problem) => problem === value);
+}
+
+// What the panel says under the key field, and what to do about it.
+export const KEY_PROBLEM_MESSAGES: Record<KeyProblem, string> = {
+  missing: 'No API key is saved. Paste your Anthropic API key here, save it, then start a new Run.',
+  rejected:
+    'Anthropic did not accept this key. It may be mistyped, revoked, or lack access to the chosen model. Copy a valid key from console.anthropic.com (API keys), save it here, then start a new Run.',
+};
 
 // The subset of a storage area this module uses, so tests can pass in-memory ones.
 export type KeyArea = {
@@ -33,11 +50,20 @@ export async function saveApiKey(
   await keep.set({ [API_KEY_KEY]: key });
   await areas.local.set({ [REMEMBER_KEY_KEY]: remember });
   await drop.remove(API_KEY_KEY);
+  await areas.local.remove(KEY_PROBLEM_KEY);
 }
 
 export async function removeApiKey(areas: KeyAreas = browserAreas()): Promise<void> {
   await areas.session.remove(API_KEY_KEY);
   await areas.local.remove(API_KEY_KEY);
+  await areas.local.remove(KEY_PROBLEM_KEY);
+}
+
+export async function reportKeyProblem(
+  problem: KeyProblem,
+  local: KeyArea = chrome.storage.local,
+): Promise<void> {
+  await local.set({ [KEY_PROBLEM_KEY]: problem });
 }
 
 export async function loadApiKey(areas: KeyAreas = browserAreas()): Promise<string | undefined> {

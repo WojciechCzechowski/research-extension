@@ -1,16 +1,23 @@
+import { loadApiKey, reportKeyProblem } from '../shared/apiKey';
 import { parseCommand } from '../shared/commands';
 import {
   LIMITS_KEY,
   limitsOf,
   MOCK_SCENARIO_KEY,
+  MODE_KEY,
+  MODEL_KEY,
   mockScenarioOf,
+  modelOf,
+  modeOf,
   type MockScenario,
 } from '../shared/settings';
+import { createByokAgent } from './byok/byokAgent';
 import { createRunEngine } from './engine';
 import { handleCommand } from './handleCommand';
 import { createKeepAlive, KEEP_ALIVE_ALARM } from './keepAlive';
 import { createMockAgent } from './mock/mockAgent';
 import { createMockWeb } from './mock/mockWeb';
+import { createModeAgent } from './modeAgent';
 import { recoverOnStart } from './recovery';
 import { createStorageStore } from './store';
 import { systemClock } from './systemClock';
@@ -27,9 +34,23 @@ async function chosenLimits() {
 
 const store = createStorageStore(chrome.storage.local);
 
-// Mock mode is the only mode until own-key mode arrives (tickets 13–15).
+// The Agent of the chosen mode: scripted in Mock mode, the model with an own key.
+const agent = createModeAgent(
+  {
+    mock: createMockAgent(systemClock, chosenMockScenario),
+    ownKey: createByokAgent({
+      settings: async () => ({
+        apiKey: await loadApiKey(),
+        model: modelOf((await chrome.storage.local.get(MODEL_KEY))[MODEL_KEY]),
+      }),
+      reportKeyProblem: (problem) => reportKeyProblem(problem),
+    }),
+  },
+  async () => modeOf((await chrome.storage.local.get(MODE_KEY))[MODE_KEY]),
+);
+
 const engine = createRunEngine({
-  agent: createMockAgent(systemClock, chosenMockScenario),
+  agent,
   web: createMockWeb(systemClock),
   store,
   clock: systemClock,

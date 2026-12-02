@@ -49,6 +49,8 @@ export class InvalidAgentReply extends Error {
 // What the Report is written from: all Notes plus capped excerpts of the
 // Sources (ADR 0005), in the language `finish` chose.
 export type ReportBrief = {
+  // The Run the Report is for, so an Agent can keep per-Run choices (mode, model).
+  runId: string;
   question: string;
   language: string;
   // Set when the research ended at a limit; the Report must say so.

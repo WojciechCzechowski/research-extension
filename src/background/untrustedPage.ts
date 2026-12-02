@@ -1,9 +1,11 @@
+import { AGENT_PAGE_CHARS } from '../shared/limits';
 import { pageOf, type Run } from '../shared/run';
 
 // The page text the Agent is shown when it decides (ADR 0010): the full text
 // of the page the latest Step read, and nothing from earlier pages, which the
 // Agent has already kept as Notes (ADR 0005). Undefined when the latest Step
-// did not read a page. BYOKAgent puts it into its request (ticket 14).
+// did not read a page. BYOKAgent puts it into its request. The text is cut at
+// AGENT_PAGE_CHARS as a safety limit.
 //
 // The text is wrapped in delimiters and marked as untrusted data, so the model
 // can tell it apart from its instructions (ADR 0003, third layer). This is weak
@@ -19,13 +21,18 @@ export function latestPageForAgent(run: Run): string | undefined {
     `URL: ${defuse(step.action.url)}`,
     `Title: ${defuse(page.title)}`,
     '',
-    defuse(page.text),
+    defuse(capped(page.text)),
     '</untrusted_page>',
   ].join('\n');
 }
 
-// Breaks any delimiter the page itself contains, so it can't end the
-// untrusted block early and have the rest read as instructions.
-function defuse(text: string): string {
-  return text.replace(/<(\s*\/?\s*untrusted_page)/gi, '‹$1');
+function capped(text: string): string {
+  if (text.length <= AGENT_PAGE_CHARS) return text;
+  return `${text.slice(0, AGENT_PAGE_CHARS)}\n[The page continues; the rest was cut at ${AGENT_PAGE_CHARS} characters.]`;
+}
+
+// Breaks any untrusted-block delimiter the web content itself contains, so it
+// can't end the block early and have the rest read as instructions.
+export function defuse(text: string): string {
+  return text.replace(/<(\s*\/?\s*untrusted_)/gi, '‹$1');
 }
