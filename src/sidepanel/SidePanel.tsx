@@ -561,39 +561,81 @@ function StepList({ run }: { run: Run }) {
               </div>
             </li>
           ))}
-          <ReportRow run={run} />
+          <EndingRow run={run} />
         </ol>
       </div>
     </details>
   );
 }
 
-// Once research has finished, writing the Report is the Run's last piece of
-// work, so the timeline ends with it rather than with "Finished researching"
-// (ticket 27). It is not a Step: it comes from the Run's status.
-const reportRow: Record<
-  Run["status"],
-  { label: string; state: string; icon?: IconName }
-> = {
-  running: { label: "Writing the report…", state: "is-pending" },
-  writing: { label: "Writing the report…", state: "is-pending" },
-  paused: { label: "Writing the report…", state: "is-pending" },
-  done: { label: "Report written", state: "is-done-finish", icon: "check" },
-  cancelled: { label: "Cancelled while writing the report", state: "is-stopped", icon: "cross" },
-  failed: { label: "The report could not be written", state: "is-failed", icon: "cross" },
-  interrupted: { label: "Writing the report stopped", state: "is-interrupted" },
-};
+// The timeline ends with how the Run ended or what it is doing after its
+// Steps, so a stopped Run never ends on a Step that looks like success
+// (tickets 27 and 30). These rows are not Steps: they come from the Run's
+// status and the phase it reached.
+type EndingRow = { label: string; state: string; icon: IconName };
 
-function ReportRow({ run }: { run: Run }) {
-  if (run.steps.at(-1)?.action.name !== "finish") return null;
-  const { label, state, icon } = reportRow[run.status];
+const pendingRow = (label: string): EndingRow => ({ label, state: "is-pending", icon: "page" });
+
+function endingRow(run: Run): EndingRow | undefined {
+  if (reachedWriting(run)) {
+    switch (run.status) {
+      case "writing":
+      case "paused":
+        return pendingRow("Writing the report…");
+      case "done":
+        return { label: "Report written", state: "is-done-finish", icon: "check" };
+      case "cancelled":
+        return { label: "Cancelled while writing the report", state: "is-stopped", icon: "cross" };
+      case "failed":
+        return { label: "The report could not be written", state: "is-failed", icon: "cross" };
+      case "interrupted":
+        return { label: "Writing the report stopped", state: "is-interrupted", icon: "cross" };
+      case "running":
+        return undefined;
+    }
+  }
+  switch (run.status) {
+    case "cancelled":
+      return { label: "Research cancelled", state: "is-stopped", icon: "cross" };
+    case "failed":
+      return { label: "Research stopped", state: "is-failed", icon: "cross" };
+    case "interrupted":
+      return { label: "Research stopped", state: "is-interrupted", icon: "cross" };
+    default:
+      // Still researching: the latest Step shows what is happening.
+      return undefined;
+  }
+}
+
+// Whether the Run got as far as writing its Report. "Write report now" and the
+// limits end research without a `finish` Step, so the phase is read from the
+// Run; a cancelled Run keeps no phase, so its last Step is the only sign.
+function reachedWriting(run: Run): boolean {
+  switch (run.status) {
+    case "writing":
+    case "done":
+      return true;
+    case "failed":
+    case "interrupted":
+    case "paused":
+      return run.stoppedIn.phase === "writing";
+    case "cancelled":
+      return run.steps.at(-1)?.action.name === "finish";
+    case "running":
+      return false;
+  }
+}
+
+function EndingRow({ run }: { run: Run }) {
+  const row = endingRow(run);
+  if (!row) return null;
   return (
-    <li className={`step ${state}`}>
+    <li className={`step ${row.state}`}>
       <span className="step-icon">
-        <Icon name={icon ?? "page"} size={13} />
+        <Icon name={row.icon} size={13} />
       </span>
       <div className="step-body">
-        <p>{label}</p>
+        <p>{row.label}</p>
       </div>
     </li>
   );

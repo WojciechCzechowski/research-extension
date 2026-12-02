@@ -345,7 +345,7 @@ describe('SidePanel', () => {
     });
   });
 
-  describe("the Report's row in the timeline", () => {
+  describe('how the timeline ends', () => {
     const finishStep: Step = {
       status: 'done',
       action: { name: 'finish', language: 'en', notes: '' },
@@ -378,13 +378,31 @@ describe('SidePanel', () => {
       expect(screen.getByText('2 Steps')).toBeTruthy();
     });
 
-    it('has no Report row before research has finished', async () => {
+    it.each<[string, Run, string[]]>([
+      ['still researching', runningRun([searchStep]), []],
+      ['cancelled', { ...runningRun([searchStep]), status: 'cancelled' }, ['Research cancelled']],
+      [
+        'failed',
+        {
+          ...runningRun([searchStep]),
+          status: 'failed',
+          stoppedIn: { phase: 'running' },
+          error: { code: 'auth_failed', retryable: false },
+        },
+        ['Research stopped'],
+      ],
+      [
+        'writing after "Write report now", with no finish Step',
+        { ...runningRun([searchStep]), status: 'writing', language: 'en', writingStartedAt: 3 },
+        ['Writing the report…'],
+      ],
+    ])('ends the timeline by how the Run stands when it is %s', async (_case, run, ending) => {
       const { storage } = installFakeChrome();
-      await storeRun(storage, { ...runningRun([searchStep]), status: 'cancelled' });
+      await storeRun(storage, run);
       render(<SidePanel />);
 
       const steps = await screen.findByRole('log', { name: 'Steps' });
-      expect(stepLabels(steps)).toEqual(['Searching: tidal power output']);
+      expect(stepLabels(steps)).toEqual(['Searching: tidal power output', ...ending]);
     });
   });
 
