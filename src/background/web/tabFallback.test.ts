@@ -164,12 +164,16 @@ describe('Tab fallback', () => {
 
   it('closes a tab as soon as it navigates to an Excluded domain, before it finishes loading', async () => {
     const fake = fakeBrowser();
-    const create = fake.browser.tabs.create;
-    fake.browser.tabs.create = async (properties) => {
-      const tab = await create(properties);
-      // A redirect, announced before the load completes.
-      fake.listeners.forEach((l) => l(tab.id!, { url: 'https://mail.google.com/inbox' }));
-      return tab;
+    const get = fake.browser.tabs.get;
+    let announced = false;
+    fake.browser.tabs.get = async (id) => {
+      const tab = await get(id);
+      if (!announced) {
+        announced = true;
+        // A redirect, announced before the load completes.
+        fake.listeners.forEach((l) => l(id, { url: 'https://mail.google.com/inbox' }));
+      }
+      return { ...tab, status: 'loading' };
     };
     let ran = false;
     fake.browser.scripting.executeScript = async () => ((ran = true), [{ result: page }]);
